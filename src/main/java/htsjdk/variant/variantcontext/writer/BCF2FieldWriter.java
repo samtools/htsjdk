@@ -187,7 +187,7 @@ public abstract class BCF2FieldWriter {
             // the only value that is dynamic are integers
             final List<Integer> values = new ArrayList<Integer>(vc.getNSamples());
             for (final Genotype g : vc.getGenotypes()) {
-                for (final Integer i : BCF2Utils.toList(Integer.class, g.getExtendedAttribute(getField(), null))) {
+                for (final Integer i : BCF2FieldEncoder.toIntegers(g.getExtendedAttribute(getField(), null))) {
                     if (i != null) values.add(i);
                 }
             }

@@ -40,6 +40,7 @@ import htsjdk.variant.vcf.VCFConstants;
 import htsjdk.variant.vcf.VCFFileReader;
 import htsjdk.variant.vcf.VCFFormatHeaderLine;
 import htsjdk.variant.vcf.VCFHeader;
+import htsjdk.variant.vcf.VCFHeaderLineCount;
 import htsjdk.variant.vcf.VCFHeaderLineType;
 import htsjdk.variant.vcf.VCFHeaderVersion;
 import htsjdk.variant.vcf.VCFInfoHeaderLine;
@@ -2029,6 +2030,43 @@ public class VariantContextUnitTest extends VariantBaseTest {
                 .attribute("XI", "1,2")
                 .make()
                 .fullyDecode(header, false);
+    }
+
+    @Test
+    public void strictDecodingDoesNotCountAnEmptyList() {
+        final VCFHeader header = new VCFHeader();
+        header.addMetaDataLine(new VCFInfoHeaderLine("XI", 1, VCFHeaderLineType.Integer, "xi"));
+        final VariantContext vc = new VariantContextBuilder(
+                        "test", "1", 100, 100, Arrays.asList(Allele.create("A", true), Allele.create("C")))
+                .attribute("XI", Collections.emptyList())
+                .make();
+        Assert.assertEquals(vc.fullyDecode(header, false).getAttribute("XI"), Collections.emptyList());
+    }
+
+    @Test(expectedExceptions = TribbleException.InvalidHeader.class)
+    public void strictDecodingCountsAStringOfOnlyCommas() {
+        // ",," holds no values once split, but it is not missing as an empty list is
+        final VCFHeader header = new VCFHeader();
+        header.addMetaDataLine(new VCFInfoHeaderLine("XI", 1, VCFHeaderLineType.Integer, "xi"));
+        new VariantContextBuilder("test", "1", 100, 100, Arrays.asList(Allele.create("A", true), Allele.create("C")))
+                .attribute("XI", ",,")
+                .make()
+                .fullyDecode(header, false);
+    }
+
+    @Test
+    public void decodingAnEmptyListFormatValueKeepsIt() {
+        final VCFHeader header = new VCFHeader(new HashSet<>(), Collections.singletonList("s1"));
+        header.addMetaDataLine(
+                new VCFFormatHeaderLine("XI", VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.Integer, "xi"));
+        final List<Allele> alleles = Arrays.asList(Allele.create("A", true), Allele.create("C"));
+        final VariantContext vc = new VariantContextBuilder("test", "1", 100, 100, alleles)
+                .genotypes(new GenotypeBuilder("s1", alleles)
+                        .attribute("XI", Collections.emptyList())
+                        .make())
+                .make();
+        Assert.assertEquals(
+                vc.fullyDecode(header, false).getGenotype("s1").getExtendedAttribute("XI"), Collections.emptyList());
     }
 
     // INFO END against getEnd(): only an END past the end is malformed

@@ -1789,7 +1789,9 @@ public class VariantContext implements HtsRecord, Feature, Serializable {
         final Object decoded = decodeValue(field, value, headerLine);
         // BCF stores a String or Character field as one text whatever its Number says, and the VCF reader splits such a
         // value at any commas in it (GATK's AS_RAW annotations, for one), so only Integer and Float values are counted
-        if (decoded != null && !lenientDecoding && isCounted(headerLine.getType())) {
+        // an empty list is a missing value, as null is, so it is not counted either
+        final boolean missing = decoded == null || (value instanceof List && ((List) value).isEmpty());
+        if (!missing && !lenientDecoding && isCounted(headerLine.getType())) {
             final int obsSize = decoded instanceof List ? ((List) decoded).size() : 1;
             // -1 when the header line doesn't fix the number of values for this record
             final int expSize = headerLine.getCount(this);
@@ -1821,10 +1823,14 @@ public class VariantContext implements HtsRecord, Feature, Serializable {
             } else {
                 return decodeOne(field, string, format);
             }
-        } else if (value instanceof List && (((List) value).get(0)) instanceof String) {
-            final List<String> asList = (List<String>) value;
+        } else if (value instanceof List && !((List) value).isEmpty() && (((List) value).get(0)) instanceof String) {
+            // a later element may be a Character, which the BCF writer accepts as it does a String
+            final List<?> asList = (List<?>) value;
             final List<Object> values = new ArrayList<>(asList.size());
-            for (final String s : asList) values.add(decodeOne(field, s, format));
+            for (final Object o : asList) {
+                final String s = o instanceof Character ? o.toString() : (String) o;
+                values.add(decodeOne(field, s, format));
+            }
             return values;
         } else {
             return value;
