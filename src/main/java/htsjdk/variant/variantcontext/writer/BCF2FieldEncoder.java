@@ -25,6 +25,7 @@
 
 package htsjdk.variant.variantcontext.writer;
 
+import htsjdk.tribble.TribbleException;
 import htsjdk.variant.bcf2.BCF2Type;
 import htsjdk.variant.bcf2.BCF2Utils;
 import htsjdk.variant.variantcontext.VariantContext;
@@ -34,7 +35,7 @@ import htsjdk.variant.vcf.VCFPercentEncodedTextTransformer;
 import java.io.IOException;
 import java.lang.reflect.Array;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -355,31 +356,49 @@ public abstract class BCF2FieldEncoder {
             if (value == null) {
                 return useEndOfVector ? 1 : 0; // "." for 2.2, empty for 2.1
             }
-            return utf8ByteLength(javaStringToBCF2String(value));
+            final String s = javaStringToBCF2String(value);
+            // encodeValue writes an empty text (e.g. an empty list) as "." in 2.2, as htslib writes a missing one
+            return s.isEmpty() && useEndOfVector ? 1 : utf8ByteLength(s);
         }
 
         /**
          * Recode the incoming object to a String, compacting it into a
          * BCF2 string if the value is a list.
          *
-         * @param value a String or List<String> to encode, or null
+         * @param value a String or Character, a List or array of them, or null
          * @return a non-null string to encode
          */
         private String javaStringToBCF2String(final Object value) {
             if (value == null) return "";
-            if (value instanceof List) {
-                final List<String> l =
-                        percentEncode ? percentEncodeElements((List<String>) value) : (List<String>) value;
-                return BCF2Utils.collapseStringList(l, !htslibStringLists);
-            } else if (value.getClass().isArray()) {
-                final List<String> l = new ArrayList<String>();
-                Collections.addAll(l, (String[]) value);
+            if (value instanceof List || value.getClass().isArray()) {
+                final List<String> l = value instanceof String[]
+                        ? Arrays.asList((String[]) value)
+                        : asStrings(BCF2Utils.toList(Object.class, value));
                 final List<String> encoded = percentEncode ? percentEncodeElements(l) : l;
                 return BCF2Utils.collapseStringList(encoded, !htslibStringLists);
             } else {
-                final String s = (String) value;
+                // a Character is written as its text, as the VCF writer writes it
+                final String s = value instanceof Character ? value.toString() : (String) value;
                 return percentEncode ? VCFPercentEncodedTextTransformer.percentEncode(s) : s;
             }
+        }
+
+        /** The values as Strings, with a Character as its text; the list itself if it holds no Character. */
+        @SuppressWarnings("unchecked")
+        private static List<String> asStrings(final List<Object> values) {
+            boolean hasCharacter = false;
+            for (final Object value : values) {
+                if (value instanceof Character) {
+                    hasCharacter = true;
+                    break;
+                }
+            }
+            // with no Character the elements are Strings or nulls; anything else still fails later, as it always has
+            if (!hasCharacter) return (List<String>) (List<?>) values;
+            final List<String> strings = new ArrayList<>(values.size());
+            for (final Object value : values)
+                strings.add(value instanceof Character ? value.toString() : (String) value);
+            return strings;
         }
 
         /** Percent-encode each element individually so that list-delimiter commas are not escaped. */
@@ -473,16 +492,16 @@ public abstract class BCF2FieldEncoder {
         public void encodeValue(final BCF2Encoder encoder, final Object value, final BCF2Type type, final int minValues)
                 throws IOException {
             int count = 0;
-            if (value instanceof Double) {
+            // a Float (or another Number), as the VCF writer accepts, as well as a Double
+            if (value instanceof Number) {
                 // fast path for a single value
-                encoder.encodeRawFloat((Double) value);
+                encoder.encodeRawFloat(((Number) value).doubleValue());
                 count++;
             } else {
                 // handle generic case
-                final List<Double> doubles = BCF2Utils.toList(Double.class, value);
-                for (final Double d : doubles) {
+                for (final Object d : BCF2Utils.toList(Object.class, value)) {
                     if (d != null) {
-                        encoder.encodeRawFloat(d);
+                        encoder.encodeRawFloat(((Number) d).doubleValue());
                     } else {
                         encoder.encodeRawMissingValue(type);
                     }
@@ -584,16 +603,14 @@ public abstract class BCF2FieldEncoder {
 
         @Override
         public BCF2Type getDynamicType(final Object value) {
-            return value == null
-                    ? BCF2Type.INT8
-                    : BCF2Utils.determineIntegerType(BCF2Utils.toList(Integer.class, value));
+            return value == null ? BCF2Type.INT8 : BCF2Utils.determineIntegerType(toIntegers(value));
         }
 
         @Override
         public void encodeValue(final BCF2Encoder encoder, final Object value, final BCF2Type type, final int minValues)
                 throws IOException {
             int count = 0;
-            for (final Integer i : BCF2Utils.toList(Integer.class, value)) {
+            for (final Integer i : toIntegers(value)) {
                 if (i != null) {
                     encoder.encodeRawInt(i, type);
                 } else {
@@ -603,5 +620,40 @@ public abstract class BCF2FieldEncoder {
             }
             pad(encoder, count, minValues, type);
         }
+    }
+
+    /**
+     * The value's elements as Integers, with a Long, Short or Byte converted, as the VCF writer writes them; the
+     * value's own list if it holds only Integers and nulls.  Any other type still fails, as it always has.
+     *
+     * @throws TribbleException if a Long is outside the range BCF's INT32 can encode, which reserves its lowest values
+     *     for missing and end-of-vector
+     */
+    @SuppressWarnings("unchecked")
+    static List<Integer> toIntegers(final Object value) {
+        final List<Object> values = BCF2Utils.toList(Object.class, value);
+        boolean allIntegers = true;
+        for (final Object v : values) {
+            if (v != null && !(v instanceof Integer)) {
+                allIntegers = false;
+                break;
+            }
+        }
+        if (allIntegers) return (List<Integer>) (List<?>) values;
+        final List<Integer> integers = new ArrayList<>(values.size());
+        for (final Object v : values) integers.add(v == null ? null : toInteger(v));
+        return integers;
+    }
+
+    private static Integer toInteger(final Object value) {
+        if (value instanceof Long || value instanceof Short || value instanceof Byte) {
+            final long l = ((Number) value).longValue();
+            // checked here, as determineIntegerType stops at a list's first INT32 value
+            if (!BCF2Type.INT32.withinRange(l)) {
+                throw new TribbleException("Integer cannot be encoded in allowable range of even INT32: " + value);
+            }
+            return (int) l;
+        }
+        return (Integer) value;
     }
 }

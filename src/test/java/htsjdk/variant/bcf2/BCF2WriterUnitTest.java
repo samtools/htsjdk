@@ -67,6 +67,7 @@ import java.util.Set;
 import org.testng.Assert;
 import org.testng.SkipException;
 import org.testng.annotations.BeforeClass;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -1437,6 +1438,227 @@ public class BCF2WriterUnitTest extends VariantBaseTest {
         Assert.assertEquals(readOne(writeBcf(header, vc)).getAttribute("AS_RAW"), List.of("|-0.2", "1|NaN"));
     }
 
+    /** A biallelic site over the one-sample GT header with the INFO {@code field} set to {@code value}. */
+    private static VariantContext withInfo(final String field, final Object value) {
+        return new VariantContextBuilder("t", "chr1", 100, 100, List.of(REF_A, ALT_C))
+                .attribute(field, value)
+                .genotypes(new GenotypeBuilder("s1", List.of(REF_A, ALT_C)).make())
+                .make();
+    }
+
+    @Test
+    public void aFloatInfoValueHeldAsAFloatIsWritten() throws IOException {
+        final VCFHeader header = gtHeader(VCFHeaderVersion.VCF4_2, 1);
+        header.addMetaDataLine(new VCFInfoHeaderLine("XF", 1, VCFHeaderLineType.Float, "xf"));
+        Assert.assertEquals(readOne(writeBcf(header, withInfo("XF", 60f))).getAttribute("XF"), 60.0);
+    }
+
+    @Test
+    public void aListOfFloatInfoValuesHeldAsFloatsIsWritten() throws IOException {
+        final VCFHeader header = gtHeader(VCFHeaderVersion.VCF4_2, 1);
+        header.addMetaDataLine(
+                new VCFInfoHeaderLine("XF", VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.Float, "xf"));
+        Assert.assertEquals(
+                readOne(writeBcf(header, withInfo("XF", List.of(0.5f, 0.25f)))).getAttribute("XF"), List.of(0.5, 0.25));
+    }
+
+    @Test
+    public void aCharacterInfoValueHeldAsACharacterIsWritten() throws IOException {
+        final VCFHeader header = gtHeader(VCFHeaderVersion.VCF4_2, 1);
+        header.addMetaDataLine(new VCFInfoHeaderLine("XC", 1, VCFHeaderLineType.Character, "xc"));
+        Assert.assertEquals(readOne(writeBcf(header, withInfo("XC", 'x'))).getAttribute("XC"), "x");
+    }
+
+    @Test
+    public void aListOfCharacterInfoValuesHeldAsCharactersIsWritten() throws IOException {
+        final VCFHeader header = gtHeader(VCFHeaderVersion.VCF4_2, 1);
+        header.addMetaDataLine(
+                new VCFInfoHeaderLine("XC", VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.Character, "xc"));
+        Assert.assertEquals(
+                readOne(writeBcf(header, withInfo("XC", List.of('x', 'y')))).getAttribute("XC"), List.of("x", "y"));
+    }
+
+    @Test
+    public void anEmptyListInfoValueIsWrittenAsMissing() throws IOException {
+        final VCFHeader header = gtHeader(VCFHeaderVersion.VCF4_2, 1);
+        header.addMetaDataLine(
+                new VCFInfoHeaderLine("XN", VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.Integer, "xn"));
+        // as a null value is written
+        final VariantContext vc = readOne(writeBcf(header, withInfo("XN", List.of())));
+        Assert.assertTrue(vc.hasAttribute("XN"));
+        Assert.assertNull(vc.getAttribute("XN"));
+    }
+
+    @Test
+    public void anEmptyListForAFixedCountInfoFieldIsWrittenAsMissing() throws IOException {
+        final VCFHeader header = gtHeader(VCFHeaderVersion.VCF4_2, 1);
+        header.addMetaDataLine(new VCFInfoHeaderLine("XN", 1, VCFHeaderLineType.Integer, "xn"));
+        final VariantContext vc = readOne(writeBcf(header, withInfo("XN", List.of())));
+        Assert.assertTrue(vc.hasAttribute("XN"));
+        Assert.assertNull(vc.getAttribute("XN"));
+    }
+
+    /** A header over the one-sample GT header with an unbounded String XS, an unbounded Integer XN and an Integer ZI. */
+    private static VCFHeader emptyListHeader(final VCFHeaderVersion version) {
+        final VCFHeader header = gtHeader(version, 1);
+        header.addMetaDataLine(
+                new VCFInfoHeaderLine("XS", VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.String, "xs"));
+        header.addMetaDataLine(
+                new VCFInfoHeaderLine("XN", VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.Integer, "xn"));
+        header.addMetaDataLine(new VCFInfoHeaderLine("ZI", 1, VCFHeaderLineType.Integer, "zi"));
+        return header;
+    }
+
+    /** A record with empty lists for XS and XN, followed by ZI=7. */
+    private static VariantContext emptyListsThenAValue() {
+        final Map<String, Object> attributes = new LinkedHashMap<>();
+        attributes.put("XS", List.of());
+        attributes.put("XN", List.of());
+        attributes.put("ZI", 7);
+        return new VariantContextBuilder("t", "chr1", 100, 100, List.of(REF_A, ALT_C))
+                .attributes(attributes)
+                .genotypes(new GenotypeBuilder("s1", List.of(REF_A, ALT_C)).make())
+                .make();
+    }
+
+    @DataProvider
+    public Object[][] bcfVersions() {
+        // 2.1 writes nothing for an empty text, and 2.2 writes "."; htsjdk reads htslib's own missing String as "." too
+        return new Object[][] {{BCFVersion.BCF_2_1, null}, {BCFVersion.BCF_2_2, "."}};
+    }
+
+    @Test(dataProvider = "bcfVersions")
+    public void emptyListInfoValuesLeaveTheFieldsAfterThemIntact(final BCFVersion version, final String expectedXs)
+            throws IOException {
+        final Path output = Files.createTempFile(tempDir, "empty.", ".bcf");
+        output.toFile().deleteOnExit();
+        try (final VariantContextWriter writer = new VariantContextWriterBuilder()
+                .clearOptions()
+                .setOutputPath(output)
+                .setOutputFileType(VariantContextWriterBuilder.OutputType.BCF)
+                .setBCFVersion(version)
+                .build()) {
+            writer.writeHeader(emptyListHeader(VCFHeaderVersion.VCF4_2));
+            writer.add(emptyListsThenAValue());
+        }
+        final VariantContext vc = readOne(output);
+        Assert.assertEquals(vc.getAttribute("XS"), expectedXs);
+        Assert.assertEquals(vc.getAttribute("ZI"), 7);
+    }
+
+    @Test
+    public void bcftoolsReadsAnEmptyStringListAsMissing() throws IOException {
+        if (!BcftoolsTestUtils.isBcftoolsAvailable()) throw new SkipException("bcftools not available");
+        final Path bcf = writeBcf(emptyListHeader(VCFHeaderVersion.VCF4_4), emptyListsThenAValue());
+        final List<String> lines = BcftoolsTestUtils.viewAsVcf(bcf);
+        final String info = lines.get(lines.size() - 1).split("\t")[7];
+        // XS is written as htslib writes a missing String; XN, like a null value, as an empty vector
+        Assert.assertEquals(info, "XS=.;XN;ZI=7");
+    }
+
+    @DataProvider
+    public Object[][] floatValueShapes() {
+        return new Object[][] {
+            {3, 3.0},
+            {new float[] {0.5f, 0.25f}, List.of(0.5, 0.25)},
+            {new Float[] {0.5f, 0.25f}, List.of(0.5, 0.25)},
+            {Arrays.asList(0.5f, null), Arrays.asList(0.5, null)},
+        };
+    }
+
+    @Test(dataProvider = "floatValueShapes")
+    public void floatInfoValuesOfEachShapeAreWritten(final Object value, final Object expected) throws IOException {
+        final VCFHeader header = gtHeader(VCFHeaderVersion.VCF4_2, 1);
+        header.addMetaDataLine(
+                new VCFInfoHeaderLine("XF", VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.Float, "xf"));
+        Assert.assertEquals(readOne(writeBcf(header, withInfo("XF", value))).getAttribute("XF"), expected);
+    }
+
+    @DataProvider
+    public Object[][] integerValueShapes() {
+        return new Object[][] {
+            {7L, 7},
+            {(short) 7, 7},
+            {(byte) 7, 7},
+            {List.of(300L, -2L), List.of(300, -2)},
+            {new long[] {300L, -2L}, List.of(300, -2)},
+            {Arrays.asList(7L, null), Arrays.asList(7, null)},
+        };
+    }
+
+    @Test(dataProvider = "integerValueShapes")
+    public void integerInfoValuesOfEachShapeAreWritten(final Object value, final Object expected) throws IOException {
+        final VCFHeader header = gtHeader(VCFHeaderVersion.VCF4_2, 1);
+        header.addMetaDataLine(
+                new VCFInfoHeaderLine("XN", VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.Integer, "xn"));
+        Assert.assertEquals(readOne(writeBcf(header, withInfo("XN", value))).getAttribute("XN"), expected);
+    }
+
+    @DataProvider
+    public Object[][] longValuesBcfCannotEncode() {
+        return new Object[][] {
+            {3_000_000_000L},
+            // the lowest INT32 values are reserved for missing and end-of-vector
+            {(long) Integer.MIN_VALUE},
+            {List.of(70_000L, (long) Integer.MIN_VALUE)},
+        };
+    }
+
+    @Test(dataProvider = "longValuesBcfCannotEncode")
+    public void aLongIntegerInfoValueBcfCannotEncodeIsRefused(final Object value) {
+        final VCFHeader header = gtHeader(VCFHeaderVersion.VCF4_2, 1);
+        header.addMetaDataLine(
+                new VCFInfoHeaderLine("XN", VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.Integer, "xn"));
+        Assert.expectThrows(TribbleException.class, () -> writeBcf(header, withInfo("XN", value)));
+    }
+
+    @Test
+    public void aDoubleIntegerInfoValueIsStillRefused() {
+        // only integral types are converted; a fractional value is not silently truncated
+        final VCFHeader header = gtHeader(VCFHeaderVersion.VCF4_2, 1);
+        header.addMetaDataLine(new VCFInfoHeaderLine("XN", 1, VCFHeaderLineType.Integer, "xn"));
+        Assert.expectThrows(RuntimeException.class, () -> writeBcf(header, withInfo("XN", 2.5)));
+    }
+
+    @DataProvider
+    public Object[][] characterValueShapes() {
+        return new Object[][] {
+            {new char[] {'x', 'y'}, List.of("x", "y")},
+            {new Character[] {'x', 'y'}, List.of("x", "y")},
+            {Arrays.asList('x', "yz"), List.of("x", "yz")},
+            {Arrays.asList("yz", 'x'), List.of("yz", "x")},
+        };
+    }
+
+    // a String field, as a list may mix Characters and Strings; the Character-typed field is tested above
+    @Test(dataProvider = "characterValueShapes")
+    public void characterValuesOfEachShapeInAStringFieldAreWritten(final Object value, final Object expected)
+            throws IOException {
+        final VCFHeader header = gtHeader(VCFHeaderVersion.VCF4_2, 1);
+        header.addMetaDataLine(
+                new VCFInfoHeaderLine("XC", VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.String, "xc"));
+        Assert.assertEquals(readOne(writeBcf(header, withInfo("XC", value))).getAttribute("XC"), expected);
+    }
+
+    @Test
+    public void characterInfoValuesArePercentEncodedAt43() throws IOException {
+        final VCFHeader header = gtHeader(VCFHeaderVersion.VCF4_3, 1);
+        header.addMetaDataLine(new VCFInfoHeaderLine("XC", 1, VCFHeaderLineType.Character, "xc"));
+        header.addMetaDataLine(
+                new VCFInfoHeaderLine("XL", VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.Character, "xl"));
+        final Map<String, Object> attributes = new LinkedHashMap<>();
+        attributes.put("XC", ';');
+        attributes.put("XL", List.of(',', 'y'));
+        final VariantContext vc = readOne(writeBcf(
+                header,
+                new VariantContextBuilder("t", "chr1", 100, 100, List.of(REF_A, ALT_C))
+                        .attributes(attributes)
+                        .genotypes(new GenotypeBuilder("s1", List.of(REF_A, ALT_C)).make())
+                        .make()));
+        Assert.assertEquals(vc.getAttribute("XC"), ";");
+        Assert.assertEquals(vc.getAttribute("XL"), List.of(",", "y"));
+    }
+
     // FORMAT vector sizes
 
     /** A GT header for samples s1 and s2 declaring {@code lines} as well. */
@@ -1457,6 +1679,48 @@ public class BCF2WriterUnitTest extends VariantBaseTest {
                                 .attribute(field, s2Value)
                                 .make())
                 .make();
+    }
+
+    @Test
+    public void aFloatFormatValueHeldAsAFloatIsWritten() throws IOException {
+        final VCFHeader header = formatHeader(new VCFFormatHeaderLine("XF", 1, VCFHeaderLineType.Float, "xf"));
+        final VariantContext vc = readOne(writeBcf(header, twoSamples("XF", 0.5f, 0.25f)));
+        Assert.assertEquals(vc.getGenotype("s1").getExtendedAttribute("XF"), 0.5);
+        Assert.assertEquals(vc.getGenotype("s2").getExtendedAttribute("XF"), 0.25);
+    }
+
+    @Test
+    public void anIntegerFormatValueHeldAsALongIsWritten() throws IOException {
+        final VCFHeader header = formatHeader(new VCFFormatHeaderLine("XN", 1, VCFHeaderLineType.Integer, "xn"));
+        final VariantContext vc = readOne(writeBcf(header, twoSamples("XN", 300L, (short) 2)));
+        Assert.assertEquals(vc.getGenotype("s1").getExtendedAttribute("XN"), 300);
+        Assert.assertEquals(vc.getGenotype("s2").getExtendedAttribute("XN"), 2);
+    }
+
+    @Test
+    public void anIntegerFormatValueHeldAsALongArrayIsWritten() throws IOException {
+        final VCFHeader header = formatHeader(
+                new VCFFormatHeaderLine("XN", VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.Integer, "xn"));
+        final VariantContext vc = readOne(writeBcf(header, twoSamples("XN", new long[] {70000L, 1L}, new short[] {2})));
+        Assert.assertEquals(vc.getGenotype("s1").getExtendedAttribute("XN"), List.of(70000, 1));
+        Assert.assertEquals(vc.getGenotype("s2").getExtendedAttribute("XN"), 2);
+    }
+
+    @Test
+    public void aCharacterFormatValueHeldAsACharacterIsWritten() throws IOException {
+        final VCFHeader header = formatHeader(new VCFFormatHeaderLine("XC", 1, VCFHeaderLineType.Character, "xc"));
+        final VariantContext vc = readOne(writeBcf(header, twoSamples("XC", 'x', 'y')));
+        Assert.assertEquals(vc.getGenotype("s1").getExtendedAttribute("XC"), "x");
+        Assert.assertEquals(vc.getGenotype("s2").getExtendedAttribute("XC"), "y");
+    }
+
+    @Test
+    public void anEmptyListFormatValueIsWrittenAsMissing() throws IOException {
+        final VCFHeader header = formatHeader(
+                new VCFFormatHeaderLine("XN", VCFHeaderLineCount.UNBOUNDED, VCFHeaderLineType.Integer, "xn"));
+        final VariantContext vc = readOne(writeBcf(header, twoSamples("XN", List.of(), List.of(1, 2))));
+        Assert.assertNull(vc.getGenotype("s1").getExtendedAttribute("XN"));
+        Assert.assertEquals(vc.getGenotype("s2").getExtendedAttribute("XN"), List.of(1, 2));
     }
 
     @Test
