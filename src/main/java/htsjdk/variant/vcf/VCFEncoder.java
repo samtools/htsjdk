@@ -616,7 +616,8 @@ public class VCFEncoder {
                         final IntGenotypeFieldAccessors.Accessor accessor = accessors[k];
                         if (accessor != null) {
                             final int[] intValues = accessor.getValues(g);
-                            if (intValues == null) {
+                            // an empty array (e.g. an empty AD) is missing, as the BCF writer writes it
+                            if (intValues == null || intValues.length == 0) {
                                 outputValue = VCFConstants.MISSING_VALUE_v4;
                             } else if (intValues.length == 1) { // fast path
                                 outputValue = Integer.toString(intValues[0]);

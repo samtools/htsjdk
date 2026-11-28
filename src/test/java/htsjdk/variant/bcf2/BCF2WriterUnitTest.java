@@ -1460,6 +1460,25 @@ public class BCF2WriterUnitTest extends VariantBaseTest {
     }
 
     @Test
+    public void anEmptyAdIsWrittenAsMissing() throws IOException {
+        // the BCF writer already wrote this; the VCF writer now agrees (see VCFEncoderTest)
+        final VCFHeader header =
+                formatHeader(VCFStandardHeaderLines.getFormatLine(VCFConstants.GENOTYPE_ALLELE_DEPTHS));
+        final VariantContext vc = new VariantContextBuilder("t", "chr1", 100, 100, List.of(REF_A, ALT_C))
+                .genotypes(
+                        new GenotypeBuilder("s1", List.of(REF_A, ALT_C))
+                                .AD(new int[0])
+                                .make(),
+                        new GenotypeBuilder("s2", List.of(REF_A, REF_A))
+                                .AD(new int[] {3, 4})
+                                .make())
+                .make();
+        final VariantContext read = readOne(writeBcf(header, vc));
+        Assert.assertFalse(read.getGenotype("s1").hasAD());
+        Assert.assertEquals(read.getGenotype("s2").getAD(), new int[] {3, 4});
+    }
+
+    @Test
     public void aFormatVectorLongerThanItsNumberGKeepsEachSamplesValues() throws IOException {
         final VCFHeader header =
                 formatHeader(new VCFFormatHeaderLine("GP", VCFHeaderLineCount.G, VCFHeaderLineType.Float, "gp"));

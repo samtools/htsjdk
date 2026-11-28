@@ -302,6 +302,45 @@ public class VCFEncoderTest extends HtsjdkTest {
         Assert.assertEquals(Arrays.asList(columns).subList(8, columns.length), Arrays.asList("GT", ".", "."));
     }
 
+    /** The FORMAT and sample columns, trailing missing values included, of a record whose genotype is {@code g}. */
+    private static List<String> formatAndSampleColumnsWithAdAndPl(final Genotype g) {
+        final VCFHeader header = createSyntheticHeader(Collections.singletonList(g.getSampleName()));
+        header.addMetaDataLine(VCFStandardHeaderLines.getFormatLine(VCFConstants.GENOTYPE_ALLELE_DEPTHS));
+        header.addMetaDataLine(VCFStandardHeaderLines.getFormatLine(VCFConstants.GENOTYPE_PL_KEY));
+        final VariantContext vc = new VariantContextBuilder("test", "1", 10, 10, REF_AND_ALT)
+                .genotypes(g)
+                .make();
+        // write trailing missing values, which are otherwise dropped
+        final String[] columns = new VCFEncoder(header, false, true).encode(vc).split("\t");
+        return Arrays.asList(columns).subList(8, columns.length);
+    }
+
+    @Test
+    public void encodeWritesAnEmptyAdAsMissing() {
+        Assert.assertEquals(
+                formatAndSampleColumnsWithAdAndPl(
+                        new GenotypeBuilder("s1", REF_AND_ALT).AD(new int[0]).make()),
+                Arrays.asList("GT:AD", "0/1:."));
+    }
+
+    @Test
+    public void encodeWritesAnEmptyPlAsMissing() {
+        Assert.assertEquals(
+                formatAndSampleColumnsWithAdAndPl(
+                        new GenotypeBuilder("s1", REF_AND_ALT).PL(new int[0]).make()),
+                Arrays.asList("GT:PL", "0/1:."));
+    }
+
+    @Test
+    public void encodeWritesAnEmptyAdAsMissingBeforeAPl() {
+        Assert.assertEquals(
+                formatAndSampleColumnsWithAdAndPl(new GenotypeBuilder("s1", REF_AND_ALT)
+                        .AD(new int[0])
+                        .PL(new int[] {10, 0, 20})
+                        .make()),
+                Arrays.asList("GT:AD:PL", "0/1:.:10,0,20"));
+    }
+
     @Test
     public void encodeWritesTheLastGenotypeOfASampleWithTwo() {
         Assert.assertEquals(
