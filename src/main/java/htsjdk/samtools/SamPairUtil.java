@@ -341,6 +341,8 @@ public class SamPairUtil {
     /**
      * Sets mate pair information appropriately on a supplemental SAMRecord (e.g. from a split alignment)
      * using the primary alignment of the read's mate.
+     * The insert size is computed by {@link #computeInsertSize(SAMRecord, SAMRecord)} with the supplemental
+     * alignment as the first argument.
      * @param supplemental a supplemental alignment for the mate pair of the primary supplied
      * @param matePrimary the primary alignment of the the mate pair of the supplemental
      * @param setMateCigar true if we are to update/create the Mate CIGAR (MC) optional tag, false if we are to clear any mate cigar tag that is present.

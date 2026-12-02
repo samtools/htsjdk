@@ -241,6 +241,23 @@ public class SamPairUtilTest extends HtsjdkTest {
         Assert.assertEquals(mate.getInferredInsertSize(), -450);
     }
 
+    @Test
+    public void mateIteratorSetsInsertSizeForUpstreamReverseSupplementary() {
+        final SAMFileHeader header = new SAMFileHeader();
+        header.addSequence(new SAMSequenceRecord("ref1", 10000));
+        final SAMRecord primary = makeSamRecord3(header, 1000, false, "100M", true, "pair", true, false);
+        final SAMRecord supplemental = makeSamRecord3(header, 800, true, "100M", true, "pair", true, true);
+        final SAMRecord mate = makeSamRecord3(header, 1350, true, "100M", false, "pair", true, false);
+
+        try (final SetMateInfoIterator iterator =
+                new SetMateInfoIterator(List.of(primary, supplemental, mate).iterator())) {
+            Assert.assertEquals(iterator.next().getInferredInsertSize(), 450);
+            // The reverse-strand supplementary and mate have 5' positions at 899 and 1449.
+            Assert.assertEquals(iterator.next().getInferredInsertSize(), 551);
+            Assert.assertEquals(iterator.next().getInferredInsertSize(), -450);
+        }
+    }
+
     private SAMRecord makeSamRecord(
             final SAMFileHeader header,
             final int alignmentStart,
