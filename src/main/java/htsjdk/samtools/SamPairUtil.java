@@ -351,7 +351,7 @@ public class SamPairUtil {
         supplemental.setMateAlignmentStart(matePrimary.getAlignmentStart());
         supplemental.setMateNegativeStrandFlag(matePrimary.getReadNegativeStrandFlag());
         supplemental.setMateUnmappedFlag(matePrimary.getReadUnmappedFlag());
-        supplemental.setInferredInsertSize(-matePrimary.getInferredInsertSize());
+        supplemental.setInferredInsertSize(computeInsertSize(supplemental, matePrimary));
         if (setMateCigar && !matePrimary.getReadUnmappedFlag()) {
             supplemental.setAttribute(SAMTag.MC, matePrimary.getCigarString());
         } else {

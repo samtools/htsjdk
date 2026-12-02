@@ -204,6 +204,43 @@ public class SamPairUtilTest extends HtsjdkTest {
         iterator.close();
     }
 
+    @DataProvider
+    public Object[][] supplementalInsertSizes() {
+        return new Object[][] {
+            {0, false, true, -3552},
+            {0, false, false, -3552},
+            {1, false, true, 0},
+            {0, true, true, 0}
+        };
+    }
+
+    @Test(dataProvider = "supplementalInsertSizes")
+    public void supplementaryInsertSizeUsesItsOwnCoordinates(
+            final int reference, final boolean mateUnmapped, final boolean setMateCigar, final int expected) {
+        final SAMFileHeader header = new SAMFileHeader();
+        header.addSequence(new SAMSequenceRecord("ref1", 10000));
+        header.addSequence(new SAMSequenceRecord("ref2", 10000));
+        final SAMRecord primary = makeSamRecord(header, 1000, 100, false, true);
+        final SAMRecord mate = makeSamRecord(header, 1350, 100, true, false);
+        final SAMRecord supplemental = makeSamRecord(header, 5000, 100, false, true);
+        supplemental.setSupplementaryAlignmentFlag(true);
+        supplemental.setReferenceIndex(reference);
+        supplemental.setAttribute(SAMTag.MC, "50M");
+
+        SamPairUtil.setMateInfo(primary, mate, true);
+        // Leave a nonzero TLEN even when marking the mate unmapped, to check it is ignored.
+        mate.setReadUnmappedFlag(mateUnmapped);
+        SamPairUtil.setMateInformationOnSupplementalAlignment(supplemental, mate, setMateCigar);
+
+        Assert.assertEquals(supplemental.getInferredInsertSize(), expected);
+        Assert.assertEquals(supplemental.getMateReferenceIndex(), mate.getReferenceIndex());
+        Assert.assertEquals(supplemental.getMateAlignmentStart(), mate.getAlignmentStart());
+        Assert.assertEquals(supplemental.getMateUnmappedFlag(), mateUnmapped);
+        Assert.assertEquals(SAMUtils.getMateCigarString(supplemental), setMateCigar && !mateUnmapped ? "100M" : null);
+        Assert.assertEquals(primary.getInferredInsertSize(), 450);
+        Assert.assertEquals(mate.getInferredInsertSize(), -450);
+    }
+
     private SAMRecord makeSamRecord(
             final SAMFileHeader header,
             final int alignmentStart,
