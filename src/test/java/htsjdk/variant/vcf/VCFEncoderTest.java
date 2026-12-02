@@ -63,11 +63,18 @@ public class VCFEncoderTest extends HtsjdkTest {
                 copies.get(0),
                 copies.get(1),
                 new GenotypeBuilder(copies.get(2)).unfiltered().make());
+        final VariantContext passingAndUnfiltered = new VariantContextBuilder(decoded)
+                .genotypes(withOnlyPassingFilters)
+                .make();
         Assert.assertEquals(
-                encoder.encode(new VariantContextBuilder(decoded)
-                        .genotypes(withOnlyPassingFilters)
-                        .make()),
-                "ref\t1\t.\tA\tC\t.\t.\t.\tGT:FT\t0/1:.\t0/0:PASS\t1/1:.");
+                encoder.encode(passingAndUnfiltered), "ref\t1\t.\tA\tC\t.\t.\t.\tGT:FT\t0/1:.\t0/0:PASS\t1/1:.");
+
+        final String compactRow = new VCFEncoder(header, false, false).encode(passingAndUnfiltered);
+        Assert.assertEquals(compactRow, "ref\t1\t.\tA\tC\t.\t.\t.\tGT:FT\t0/1\t0/0:PASS\t1/1");
+        final VariantContext compactDecoded = codec.decode(compactRow);
+        Assert.assertNull(compactDecoded.getGenotype("a").getFilters());
+        Assert.assertEquals(compactDecoded.getGenotype("b").getFilters(), "PASS");
+        Assert.assertNull(compactDecoded.getGenotype("c").getFilters());
     }
 
     @DataProvider(name = "VCFWriterDoubleFormatTestData")

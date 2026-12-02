@@ -164,6 +164,10 @@ public class VariantJEXLContextUnitTest extends VariantBaseTest {
         final Genotype genoPass = gb.filters("PASS").AD(new int[] {1, 2}).DP(3).make();
         final Genotype genoFail = gb.filters("BadCall").AD(null).DP(0).make();
 
+        final GenotypeJEXLContext passContext = new GenotypeJEXLContext(vcFail, genoPass);
+        Assert.assertNull(passContext.get("PASS"));
+        Assert.assertNull(passContext.get("PA"));
+
         Map<VariantContextUtils.JexlVCMatchExp, Boolean> jexlMap;
 
         // Create the JEXL Maps using the combinations above of vc* and geno*

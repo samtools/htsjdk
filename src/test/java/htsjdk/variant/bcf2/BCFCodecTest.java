@@ -450,19 +450,34 @@ public class BCFCodecTest extends VariantBaseTest {
 
     @Test
     public void aMissingFtFromBcftoolsIsNotAFilter() throws IOException {
-        final Path vcf = writeVcf(
+        final Path vcf = writeGenotypeFilterVcf();
+        final VariantContext fromBcf = readAll(bcftools(vcf, "view", "-Ob")).get(0);
+        Assert.assertFalse(fromBcf.getGenotype("s1").isFiltered());
+        Assert.assertNull(fromBcf.getGenotype("s1").getFilters());
+        Assert.assertEquals(fromBcf.getGenotype("s2").getFilters(), "q10");
+        Assert.assertFalse(fromBcf.getGenotype("s3").isFiltered());
+        Assert.assertEquals(fromBcf.getGenotype("s3").getFilters(), "PASS");
+        assertSameRecords(List.of(fromBcf), readAll(vcf));
+    }
+
+    @Test
+    public void genotypeFilterStatesRoundTripThroughBcf() throws IOException {
+        final Path vcf = writeGenotypeFilterVcf();
+        final List<VariantContext> fromVcf = readAll(vcf);
+        final VCFHeader header = headerOf(vcf);
+        assertSameRecords(readAll(writeBcf(header, fromVcf)), fromVcf);
+        assertSameRecords(readAll(writeBcf22(header, fromVcf)), fromVcf);
+    }
+
+    private Path writeGenotypeFilterVcf() throws IOException {
+        return writeVcf(
                 "##fileformat=VCFv4.2",
                 "##FILTER=<ID=q10,Description=\"q10\">",
                 "##FORMAT=<ID=GT,Number=1,Type=String,Description=\"gt\">",
                 "##FORMAT=<ID=FT,Number=1,Type=String,Description=\"ft\">",
                 "##contig=<ID=chr1,length=1000>",
-                "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ts1\ts2",
-                "chr1\t100\t.\tA\tC\t.\t.\t.\tGT:FT\t0/1:.\t0/1:q10");
-        final VariantContext fromBcf = readAll(bcftools(vcf, "view", "-Ob")).get(0);
-        Assert.assertFalse(fromBcf.getGenotype("s1").isFiltered());
-        Assert.assertNull(fromBcf.getGenotype("s1").getFilters());
-        Assert.assertEquals(fromBcf.getGenotype("s2").getFilters(), "q10");
-        assertSameRecords(List.of(fromBcf), readAll(vcf));
+                "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ts1\ts2\ts3",
+                "chr1\t100\t.\tA\tC\t.\t.\t.\tGT:FT\t0/1:.\t0/1:q10\t0/1:PASS");
     }
 
     @Test
