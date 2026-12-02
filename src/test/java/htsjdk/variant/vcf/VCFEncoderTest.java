@@ -31,6 +31,45 @@ import org.testng.annotations.Test;
 
 public class VCFEncoderTest extends HtsjdkTest {
 
+    @Test
+    public void roundTripsUnfilteredPassingAndFailingGenotypeFilters() {
+        final List<String> samples = List.of("a", "b", "c");
+        final VCFHeader header = new VCFHeader(
+                Set.of(
+                        VCFStandardHeaderLines.getFormatLine(VCFConstants.FORMAT.GENOTYPE),
+                        VCFStandardHeaderLines.getFormatLine(VCFConstants.FORMAT.GENOTYPE_FILTER)),
+                samples);
+        final VCFCodec codec = new VCFCodec();
+        codec.setVCFHeader(header, VCFHeaderVersion.VCF4_2);
+        final VCFEncoder encoder = new VCFEncoder(header, false, true);
+        final String row = "ref\t1\t.\tA\tC\t.\t.\t.\tGT:FT\t0/1:.\t0/0:PASS\t1/1:q10";
+        final VariantContext decoded = codec.decode(row);
+        final List<Genotype> copies = decoded.getGenotypes().stream()
+                .map(genotype -> new GenotypeBuilder(genotype).make())
+                .toList();
+
+        Assert.assertNull(copies.get(0).getFilters());
+        Assert.assertEquals(copies.get(1).getFilters(), "PASS");
+        Assert.assertEquals(copies.get(2).getFilters(), "q10");
+        Assert.assertFalse(copies.get(0).isFiltered());
+        Assert.assertFalse(copies.get(1).isFiltered());
+        Assert.assertTrue(copies.get(2).isFiltered());
+        Assert.assertEquals(
+                encoder.encode(
+                        new VariantContextBuilder(decoded).genotypes(copies).make()),
+                row);
+
+        final List<Genotype> withOnlyPassingFilters = List.of(
+                copies.get(0),
+                copies.get(1),
+                new GenotypeBuilder(copies.get(2)).unfiltered().make());
+        Assert.assertEquals(
+                encoder.encode(new VariantContextBuilder(decoded)
+                        .genotypes(withOnlyPassingFilters)
+                        .make()),
+                "ref\t1\t.\tA\tC\t.\t.\t.\tGT:FT\t0/1:.\t0/0:PASS\t1/1:.");
+    }
+
     @DataProvider(name = "VCFWriterDoubleFormatTestData")
     public Object[][] makeVCFWriterDoubleFormatTestData() {
         final List<Object[]> tests = new ArrayList<>();

@@ -581,22 +581,20 @@ public abstract class Genotype implements Comparable<Genotype>, Serializable {
     /**
      * Returns the filter string associated with this Genotype.
      *
-     * @return If this result == null, then the genotype is considered PASSing filters
-     *   If the result != null, then the genotype has failed filtering for the reason(s)
-     *   specified in result.  To be reference compliant multiple filter field
-     *   string values can be encoded with a ; separator.
+     * @return {@code null} if no filters were applied, {@code "PASS"} if the genotype passed
+     *     filtering, or the failed filters separated by semicolons
      */
     public final String getFilters() {
         return filters;
     }
 
     /**
-     * Is this genotype filtered or not?
+     * Did this genotype fail filtering?
      *
-     * @return returns false if getFilters() == null
+     * @return {@code false} for unfiltered or passing genotypes
      */
     public final boolean isFiltered() {
-        return getFilters() != null;
+        return filters != null && !VCFConstants.PASSES_FILTERS_v4.equals(filters);
     }
 
     @Deprecated

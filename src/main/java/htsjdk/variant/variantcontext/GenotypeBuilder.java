@@ -480,7 +480,7 @@ public final class GenotypeBuilder {
      * @return this builder
      */
     public GenotypeBuilder filters(final List<String> filters) {
-        if (filters.isEmpty()) return filter(null);
+        if (filters.isEmpty()) return filter(VCFConstants.PASSES_FILTERS_v4);
         else if (filters.size() == 1) return filter(filters.get(0));
         else return filter(ParsingUtils.join(";", ParsingUtils.sortList(filters)));
     }
@@ -497,11 +497,12 @@ public final class GenotypeBuilder {
     /**
      * Most efficient version of setting filters -- just set the filters string to filters
      *
-     * @param filter if filters == null or filters.equals("PASS") =&gt; genotype is PASS
+     * @param filter {@code null} or {@code "."} for an unfiltered genotype, {@code "PASS"} for a
+     *     genotype that passed filtering, or a semicolon-delimited list of failed filters
      * @return
      */
     public GenotypeBuilder filter(final String filter) {
-        this.filters = VCFConstants.PASSES_FILTERS_v4.equals(filter) ? null : filter;
+        this.filters = VCFConstants.MISSING_VALUE_v4.equals(filter) ? null : filter;
         return this;
     }
 

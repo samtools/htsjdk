@@ -149,12 +149,15 @@ public class BCF2GenotypeFieldDecodersTest extends VariantBaseTest {
     }
 
     @Test
-    public void aMissingFtIsNotAFilter() throws IOException {
-        final GenotypeBuilder[] gbs =
-                decode(VCFHeaderVersion.VCF4_2, "FT", BCF2Type.CHAR, 3, 2, '.', 0, 0, 'q', '1', '0');
+    public void missingPassingAndFailedFtAreDistinguished() throws IOException {
+        final GenotypeBuilder[] gbs = decode(
+                VCFHeaderVersion.VCF4_2, "FT", BCF2Type.CHAR, 4, 3, '.', 0, 0, 0, 'P', 'A', 'S', 'S', 'q', '1', '0', 0);
         Assert.assertFalse(gbs[0].make().isFiltered());
         Assert.assertNull(gbs[0].make().getFilters());
-        Assert.assertEquals(gbs[1].make().getFilters(), "q10");
+        Assert.assertFalse(gbs[1].make().isFiltered());
+        Assert.assertEquals(gbs[1].make().getFilters(), "PASS");
+        Assert.assertTrue(gbs[2].make().isFiltered());
+        Assert.assertEquals(gbs[2].make().getFilters(), "q10");
     }
 
     @Test

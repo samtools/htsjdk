@@ -52,7 +52,7 @@ public class GenotypeJEXLContext extends VariantJEXLContext {
             return attributes.get(name).get(g);
         } else if (g.hasAnyAttribute(name)) {
             return g.getAnyAttribute(name);
-        } else if (g.getFilters() != null && g.getFilters().contains(name)) {
+        } else if (g.isFiltered() && g.getFilters().contains(name)) {
             return true_string;
         } else return super.get(name);
     }

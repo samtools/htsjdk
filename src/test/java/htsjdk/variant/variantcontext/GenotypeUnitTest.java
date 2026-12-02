@@ -30,6 +30,7 @@ package htsjdk.variant.variantcontext;
 import htsjdk.variant.VariantBaseTest;
 import htsjdk.variant.vcf.VCFConstants;
 import java.util.Arrays;
+import java.util.List;
 import org.testng.Assert;
 import org.testng.annotations.BeforeSuite;
 import org.testng.annotations.Test;
@@ -50,15 +51,17 @@ public class GenotypeUnitTest extends VariantBaseTest {
 
     @Test
     public void testFilters() {
-        Assert.assertFalse(makeGB().make().isFiltered(), "by default Genotypes must be PASS");
-        Assert.assertNull(makeGB().make().getFilters(), "by default Genotypes must be PASS => getFilters() == null");
-        Assert.assertFalse(
-                makeGB().filter(null).make().isFiltered(), "setting filter == null => Genotypes must be PASS");
-        Assert.assertNull(makeGB().filter(null).make().getFilters(), "Genotypes PASS => getFilters == null");
-        Assert.assertFalse(
-                makeGB().filter("PASS").make().isFiltered(), "setting filter == PASS => Genotypes must be PASS");
-        Assert.assertNull(makeGB().filter("PASS").make().getFilters(), "Genotypes PASS => getFilters == null");
-        Assert.assertTrue(makeGB().filter("x").make().isFiltered(), "setting filter != null => Genotypes must be PASS");
+        Assert.assertFalse(makeGB().make().isFiltered());
+        Assert.assertNull(makeGB().make().getFilters());
+        Assert.assertFalse(makeGB().filter(null).make().isFiltered());
+        Assert.assertNull(makeGB().filter(null).make().getFilters());
+        Assert.assertFalse(makeGB().filter(".").make().isFiltered());
+        Assert.assertNull(makeGB().filter(".").make().getFilters());
+        Assert.assertFalse(makeGB().filter("PASS").make().isFiltered());
+        Assert.assertEquals(makeGB().filter("PASS").make().getFilters(), "PASS");
+        Assert.assertEquals(makeGB().filters(List.of()).make().getFilters(), "PASS");
+        Assert.assertNull(makeGB().filter("PASS").unfiltered().make().getFilters());
+        Assert.assertTrue(makeGB().filter("x").make().isFiltered());
         Assert.assertEquals(
                 makeGB().filter("x").make().getFilters(), "x", "Should get back the expected filter string");
         Assert.assertEquals(

@@ -287,7 +287,7 @@ public class VariantContext implements HtsRecord, Feature, Serializable {
             if (g.hasDP()) sawDP = true;
             if (g.hasAD()) sawAD = true;
             if (g.hasPL()) sawPL = true;
-            if (g.isFiltered()) sawGenotypeFilter = true;
+            if (g.getFilters() != null) sawGenotypeFilter = true;
         }
 
         if (sawGoodQual) keys.add(VCFConstants.FORMAT.GENOTYPE_QUALITY);

@@ -611,7 +611,8 @@ public class VCFEncoder {
                 } else {
                     final String outputValue;
                     if (isFilterKey[k]) {
-                        outputValue = g.isFiltered() ? g.getFilters() : VCFConstants.PASSES_FILTERS_v4;
+                        final String genotypeFilters = g.getFilters();
+                        outputValue = genotypeFilters != null ? genotypeFilters : VCFConstants.MISSING_VALUE_v4;
                     } else {
                         final IntGenotypeFieldAccessors.Accessor accessor = accessors[k];
                         if (accessor != null) {
