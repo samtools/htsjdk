@@ -59,6 +59,7 @@ public abstract class AbstractVCFCodec extends AsciiFeatureCodec<VariantContext>
     protected static final int NUM_STANDARD_FIELDS = 8; // INFO is the 8th
 
     private static final Log log = Log.getInstance(AbstractVCFCodec.class);
+    private final Set<String> warnedPartialIntegerFields = ConcurrentHashMap.newKeySet();
 
     // Set once, when the header is read or set, and only read while decoding.
     protected VCFHeader header = null;
@@ -949,9 +950,9 @@ public abstract class AbstractVCFCodec extends AsciiFeatureCodec<VariantContext>
                                 if (genotypeValues.get(i).equals(VCFConstants.MISSING_GENOTYPE_QUALITY_v3)) gb.noGQ();
                                 else gb.GQ((int) Math.round(VCFUtils.parseVcfDouble(genotypeValues.get(i))));
                             } else if (gtKey.equals(VCFConstants.FORMAT.ALLELE_DEPTHS)) {
-                                gb.AD(decodeInts(genotypeValues.get(i)));
+                                gb.AD(decodeInts(genotypeValues.get(i), gtKey));
                             } else if (gtKey.equals(VCFConstants.FORMAT.PHRED_SCALED_GENOTYPE_LIKELIHOODS)) {
-                                gb.PL(decodeInts(genotypeValues.get(i)));
+                                gb.PL(decodeInts(genotypeValues.get(i), gtKey));
                                 PlIsSet = true;
                             } else if (gtKey.equals(VCFConstants.FORMAT.GENOTYPE_LIKELIHOODS)) {
                                 // Do not overwrite PL with data from GL
@@ -1054,7 +1055,7 @@ public abstract class AbstractVCFCodec extends AsciiFeatureCodec<VariantContext>
         gb.allelePhasing(allelePhasing);
     }
 
-    private static final int[] decodeInts(final String string) {
+    private int[] decodeInts(final String string, final String field) {
         List<String> split = ParsingUtils.split(string, ',');
         int[] values = new int[split.size()];
         try {
@@ -1062,6 +1063,11 @@ public abstract class AbstractVCFCodec extends AsciiFeatureCodec<VariantContext>
                 values[i] = Integer.parseInt(split.get(i));
             }
         } catch (final NumberFormatException e) {
+            if (split.contains(VCFConstants.MISSING_VALUE_v4)
+                    && split.stream().anyMatch(value -> !VCFConstants.MISSING_VALUE_v4.equals(value))
+                    && warnedPartialIntegerFields.add(field)) {
+                log.warn("Dropping partially missing ", field, " genotype values; further occurrences will not be logged.");
+            }
             return null;
         }
         return values;

@@ -23,6 +23,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -99,6 +100,38 @@ public class AbstractVCFCodecTest extends VariantBaseTest {
     public void testGetTabixFormat() {
         Assert.assertEquals(new VCFCodec().getTabixFormat(), TabixFormat.VCF);
         Assert.assertEquals(new VCF3Codec().getTabixFormat(), TabixFormat.VCF);
+    }
+
+    @Test
+    public void partialIntegerGenotypeFieldsWarnOnceWithoutChangingDecoding() throws Exception {
+        final VCFCodec codec = new VCFCodec();
+        codec.setVCFHeader(
+                new VCFHeader(
+                        Set.of(
+                                new VCFFormatHeaderLine("GT", 1, VCFHeaderLineType.String, "Genotype"),
+                                new VCFFormatHeaderLine("AD", VCFHeaderLineCount.R, VCFHeaderLineType.Integer, "Depth"),
+                                new VCFFormatHeaderLine("PL", VCFHeaderLineCount.G, VCFHeaderLineType.Integer,
+                                        "Likelihoods")),
+                        List.of("synthetic")),
+                VCFHeaderVersion.VCF4_2);
+        final String prefix = "chrA\t1\t.\tA\tC\t.\tPASS\t.\tGT:AD:PL\t";
+        final List<String> warnings = LogCapture.linesLoggedContaining(
+                "Dropping partially missing", Log.LogLevel.WARNING, () -> {
+                    final Genotype missing = codec.decode(prefix + "0/1:.,.:.,.,.").getGenotype(0);
+                    Assert.assertFalse(missing.hasAD());
+                    Assert.assertFalse(missing.hasPL());
+                    for (int i = 0; i < 2; i++) {
+                        final Genotype partial = codec.decode(prefix + "0/1:10,.:0,.,20").getGenotype(0);
+                        Assert.assertFalse(partial.hasAD());
+                        Assert.assertFalse(partial.hasPL());
+                    }
+                    final Genotype complete = codec.decode(prefix + "0/1:10,4:0,10,20").getGenotype(0);
+                    Assert.assertEquals(complete.getAD(), new int[] {10, 4});
+                    Assert.assertEquals(complete.getPL(), new int[] {0, 10, 20});
+                });
+        Assert.assertEquals(warnings.size(), 2);
+        Assert.assertTrue(warnings.get(0).contains("missing AD genotype values"));
+        Assert.assertTrue(warnings.get(1).contains("missing PL genotype values"));
     }
 
     @Test
