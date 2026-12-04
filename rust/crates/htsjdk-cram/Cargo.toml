@@ -1,0 +1,46 @@
+[package]
+name = "htsjdk-cram"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "CRAM container model, codecs and CRAI matching htsjdk byte for byte"
+
+[features]
+# The benches' global allocator; see the workspace manifest.
+mimalloc = ["dep:mimalloc"]
+
+[dependencies]
+mimalloc = { workspace = true, optional = true }
+# Inflate only. Deflate output depends on the zlib behind it, which is why nothing here
+# compresses; a CRAM block's GZIP content has one correct expansion and this produces it.
+flate2.workspace = true
+# CRAM is defined in terms of SAM records: the record model walks a cigar and compares read bases
+# against a reference, and both of those are already ported here.
+htsjdk-bam = { path = "../htsjdk-bam" }
+# Containers are decompressed and their records decoded on rayon's workers, a window ahead
+# of the one being read.
+rayon = "1.12.0"
+# A slice header carries the MD5 of the reference bases it was compressed against.
+md-5 = "0.11"
+# `Math.log`, which the rANS Nx16 encoder sizes its order-1 tables with.
+jmath = { path = "../jmath" }
+# htsjdk 5.0.0 deflates a CRAM GZIP block through its default `DeflaterFactory`, which is jlibdeflate
+# 0.1.0, libdeflate v1.25. The version is pinned exactly because libdeflate's bytes change between
+# releases.
+libdeflate-sys = "=1.26.1"
+# The same factory's `java.util.zip.Deflater` under `samjdk.use_libdeflate=false`: stock zlib,
+# which this crate reproduces byte for byte.
+gkl-deflate = { path = "../gkl-deflate" }
+# Reading a bzip2 block, which htsjdk's tag trial picks for SA and XA when it is smallest.
+# Decompression is deterministic, so any decoder reads it. Writing one is commons-compress's
+# encoder, whose bytes are not libbzip2's: `commons_bzip2` ports it.
+bzip2 = "0.6"
+
+[dev-dependencies]
+# The examples read BAMs to write as CRAMs.
+htsjdk-bgzf = { path = "../htsjdk-bgzf" }
+flate2.workspace = true
+# Only to compare against the sha256 columns the oracle recorded for the inputs and for the three
+# streams too long to carry inline; nothing in the crate hashes.
+sha2 = "0.11"
