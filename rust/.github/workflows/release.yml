@@ -1,0 +1,81 @@
+name: Release
+
+# htsjdk-rs is a library: what a release ships is its source at a tag, which gatk-rs and picard-rs
+# pin by revision. A `v*` tag gets a DRAFT GitHub release with the source archive (`git archive` of
+# the tag), its sha256, and the notes: the CHANGELOG section of the version and how to depend on
+# it. Nothing is published until a person reviews the draft and presses Publish.
+#
+# Before the draft, the workspace builds with the pinned toolchain on the three platforms the
+# consumers ship for. A pull request that touches this file runs those builds: that is the dry run.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "tools/release/**"
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels its older run. A tag's run always finishes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          # Pinned; must match rust-toolchain.toml. 1.99 and 1.100 miscompile release builds.
+          toolchain: "1.98.0"
+
+      # isal-sys builds ISA-L with autotools: nasm for its x86-64 assembly, and on macOS a current
+      # LLVM, whose assembler accepts ISA-L's ARM `movk ... lsl` where Xcode's rejects it.
+      - name: ISA-L's build tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq || echo "apt refresh incomplete; the install below is the gate"
+          sudo apt-get install -y -qq nasm autoconf automake libtool
+      - name: ISA-L's build tools (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install autoconf automake libtool llvm
+          echo "CC_aarch64_apple_darwin=$(brew --prefix llvm)/bin/clang" >> "$GITHUB_ENV"
+
+      - name: Build the workspace
+        run: cargo build --release --locked --workspace
+
+  release:
+    name: Draft release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create the draft with the source archive and its checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          name="htsjdk-rs-${TAG}"
+          git archive --format=tar.gz --prefix="${name}/" -o "${name}.tar.gz" "${TAG}"
+          sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"
+          awk -v v="${TAG#v}" '/^## /{p = index($0, "[" v "]") > 0; next} p' CHANGELOG.md > notes.md
+          sed "s/@TAG@/${TAG}/g" tools/release/install.md >> notes.md
+          gh release view "${TAG}" >/dev/null 2>&1 \
+            || gh release create "${TAG}" --draft --verify-tag --title "htsjdk-rs ${TAG}" --notes-file notes.md
+          gh release upload "${TAG}" "${name}.tar.gz" "${name}.tar.gz.sha256" --clobber

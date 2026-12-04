@@ -1,0 +1,31 @@
+[package]
+name = "htsjdk-vcf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Port of htsjdk's VCF support"
+
+[features]
+# The benches' global allocator; see the workspace manifest.
+mimalloc = ["dep:mimalloc"]
+
+[dependencies]
+mimalloc = { workspace = true, optional = true }
+# For `Math.round`, which is a `java.lang.Math` function and belongs there rather than here.
+jmath.workspace = true
+# The writer builds a Tribble index while it writes, so the creator lives on the other side of
+# this edge rather than being duplicated here. The dependency runs this way and not the other:
+# `htsjdk-tribble` has a VCF codec but knows nothing about writing one.
+htsjdk-tribble = { path = "../htsjdk-tribble" }
+# Only `vcf-ops-bench` uses it, to write a `.vcf.gz` the way picard-rs's writer does.
+htsjdk-bgzf = { path = "../htsjdk-bgzf" }
+
+[dev-dependencies]
+flate2.workspace = true
+# A second, independent reader for the files this crate writes. A DEV dependency on purpose: it
+# is an opinion to check against, never a source of bytes. See decision 0036.
+noodles-vcf = "0.97"
+noodles-core = "0.21"
+htsjdk-tribble = { path = "../htsjdk-tribble" }
+htsjdk-bam = { path = "../htsjdk-bam" }

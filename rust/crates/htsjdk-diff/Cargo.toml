@@ -1,0 +1,10 @@
+[package]
+name = "htsjdk-diff"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Differential comparison with first-divergence localization"
+
+[dev-dependencies]
+htsjdk-bgzf = { path = "../htsjdk-bgzf" }

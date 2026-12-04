@@ -1,0 +1,2010 @@
+{
+  "$comment": [
+    "The conformance suites, declared once. `generate_ci.py` emits the oracle jobs of",
+    ".github/workflows/ci.yml from this file, and `run_suite.py` runs the same steps locally.",
+    "",
+    "`status` is `oracle-backed` (CI regenerates the golden in the pinned container and compares",
+    "it on every run) or `unchecked` (the golden is committed and read by the Rust tests, but no",
+    "CI step has ever re-derived it). The distinction is part of the claim each suite supports.",
+    "",
+    "Jobs that are analysis rather than comparison stay hand-written in ci.template.yml: the",
+    "jmath corpus diff and the pow probe of decision 0007, and the JVM number-format sweep of",
+    "decision 0017, which asserts measured rates rather than byte equality."
+  ],
+  "oracle": {
+    "image": "htsjdk-rs-oracle:5.0.0",
+    "context": "tools/oracle",
+    "platform": "linux/amd64"
+  },
+  "ci": {
+    "suites_per_job": 5,
+    "$why": "Suites are grouped into jobs of this size: one job per suite would restore the oracle image once per suite, and one job for all of them is what the hand-written workflow did, where a failing suite hid every suite after it."
+  },
+  "default_java_props": [
+    "-Dsamjdk.use_libdeflate=false"
+  ],
+  "suites": [
+    {
+      "id": "tribble-bed",
+      "title": "The BED codec",
+      "status": "oracle-backed",
+      "harness": "tools/tribble-conformance",
+      "why": "BEDCodec is what GATK's -L regions.bed runs through, so its coordinate convention is the one a whole interval argument inherits, and five of its decisions are not what a BED parser suggests. The start is shifted by a constructor argument, StartOffset.ONE being the default, so a file's 0-based start becomes 1-based on the way in and the feature carries the shifted number without carrying the shift. A two-token line is a point rather than a zero-length interval, because with no end column the end is the shifted start: one base at a coordinate the file never mentions. The separator is the regex tab-or-a-run-of-spaces with limit -1, so a run of spaces however long is one separator, a tab beside a space is two, and a trailing separator produces an empty field rather than being dropped. A blank line and a header line decode to null rather than to an error, and the header prefixes are matched on the raw line so a leading space makes them data. And a score that does not parse returns the feature early, so a line whose score is a dot keeps its name and silently loses its strand, its colour and its exons even though those columns are present and well formed, while every other malformed number in the same line throws instead.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "BedCodecDump",
+          "golden": "crates/htsjdk-tribble/tests/data/bed_codec.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "tribble-interval-list",
+      "title": "The IntervalList codec",
+      "status": "oracle-backed",
+      "harness": "tools/tribble-conformance",
+      "why": "IntervalListCodec is what GATK's -L regions.interval_list runs through, and it is a stricter parser than the reader htsjdk uses on the same file, so whether an interval list is valid depends on which door it came through. The field count is checked against five exactly and is counted after String.split has dropped trailing empty fields, so a line ending in a tab is refused for its count rather than for its empty name. The strand column is decoded by Strand.decode, which answers NONE for anything that is not a single plus or minus, and NONE is then rejected, so a dot is a legal strand in the BED codec of the same package and an error here. An interval on a contig the dictionary does not hold is dropped with a warning and the file still loads, while an interval past the end of a contig it does hold fails the whole read, and that length check is switched off by a declared length of zero. And start equal to end plus one is a legal empty interval while start equal to end plus two is refused with a message quoting a film, which is observable output and therefore part of the port.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "IntervalListCodecDump",
+          "golden": "crates/htsjdk-tribble/tests/data/interval_list_codec.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "tribble-vcf-candecode",
+      "title": "VCFCodec.canDecode, the codec that opens the file",
+      "status": "oracle-backed",
+      "harness": "tools/tribble-conformance",
+      "why": "VCFCodec is the third codec GATK's -L reaches and the only one that decides by content rather than by path. BEDCodec and IntervalListCodec answer canDecode on the extension, so a .list holding a BED body is not a Feature file and dies in the interval reader; a .list holding a VCF body is one, because this codec reads the first eighteen bytes and finds the magic. Two files with the same extension and different contents therefore take different branches of -L, and only this codec makes that true. It tries plain, then GZIPInputStream, then BlockCompressedInputStream, and since a BGZF file is a gzip file the second attempt already answers for the third. The read's return value is computed and never used, so a file shorter than the magic leaves zero bytes in the tail of the buffer and answers false rather than throwing, and an absent path answers false through a caught IOException. The magic carries no minor version, so 4.0 through 4.3 all match and 3.3 does not; VCF3Codec carries the other magic and GATK registers both.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "VcfCanDecodeDump",
+          "golden": "crates/htsjdk-tribble/tests/data/vcf_candecode.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "zlib",
+      "title": "Deflate against java.util.zip.Deflater",
+      "status": "oracle-backed",
+      "harness": "tools/zlib-conformance",
+      "why": "Decision 0001 rests on these 70 vectors, and nothing re-derived them. The record says the corpus was confirmed inside the pinned container, and it was -- once, by hand. The reasoning decision 0022 applied to the format corpus applies here: a comparison run once is a property of the machine that ran it. The Rust test carries the vectors as a literal table, so it is the golden, and this suite regenerates the Java side on every push.",
+      "compare": {
+        "mode": "regex",
+        "pattern": "\\(\"(\\w+)\", (\\d+), (\\d+), \"([0-9a-f]{32})\"\\)",
+        "key_groups": [
+          0,
+          1
+        ],
+        "why": "Keyed on payload and level. The corpus is a literal array in the Rust test rather than a .txt.gz, so both sides are read with the same pattern; the test's separate table of uncompressed-input digests has two fields and does not match this shape."
+      },
+      "cases": [
+        {
+          "dump": "Z2",
+          "golden": "crates/htsjdk-bgzf/tests/zlib_conformance.rs"
+        }
+      ]
+    },
+    {
+      "id": "bgzf",
+      "title": "BGZF blocks",
+      "status": "oracle-backed",
+      "harness": "tools/bgzf-conformance",
+      "why": "The committed goldens were produced under Rosetta on Apple Silicon. If real silicon disagrees, every claim resting on them is void, so this must fail loudly.",
+      "compare": {
+        "mode": "regex",
+        "pattern": "\\(\"(\\w+)\", (\\d+), (\\d+), \"([0-9a-f]{32})\"\\)",
+        "key_groups": [
+          0,
+          1
+        ],
+        "why": "The corpus is a literal array in the Rust test rather than a .txt.gz, so both sides are read with the same pattern; only the shared cases are compared, since the test carries cases the dump does not emit."
+      },
+      "cases": [
+        {
+          "dump": "B",
+          "golden": "crates/htsjdk-bgzf/tests/bgzf_conformance.rs"
+        }
+      ]
+    },
+    {
+      "id": "bgzf-libdeflate",
+      "title": "BGZF blocks, htsjdk 5.0.0's default deflater",
+      "status": "oracle-backed",
+      "harness": "tools/bgzf-conformance",
+      "why": "htsjdk 5.0.0 deflates with libdeflate whenever its native library loads, and BgzfWriter's default follows it. The image turns libdeflate off for every other suite (decision 0047), so this one turns it back on.",
+      "java_props": [
+        "-Dsamjdk.use_libdeflate=true"
+      ],
+      "compare": {
+        "mode": "regex",
+        "pattern": "\\(\"(\\w+)\", (\\d+), (\\d+), \"([0-9a-f]{32})\"\\)",
+        "key_groups": [
+          0,
+          1
+        ],
+        "why": "The corpus is a literal array in the Rust test rather than a .txt.gz, so both sides are read with the same pattern; only the shared cases are compared, since the test carries cases the dump does not emit."
+      },
+      "cases": [
+        {
+          "dump": "B",
+          "golden": "crates/htsjdk-bgzf/tests/data/bgzf_libdeflate.txt"
+        }
+      ]
+    },
+    {
+      "id": "bgzf-termination",
+      "title": "BGZF file termination",
+      "status": "oracle-backed",
+      "harness": "tools/bgzf-conformance",
+      "compare": {
+        "mode": "regex",
+        "pattern": "\\(\"(\\w+)\", \"(\\w+)\", \"(\\w+)\"\\)",
+        "key_groups": [
+          0,
+          1
+        ]
+      },
+      "cases": [
+        {
+          "dump": "Term",
+          "golden": "crates/htsjdk-bgzf/tests/termination_conformance.rs"
+        }
+      ]
+    },
+    {
+      "id": "bgzf-seek",
+      "title": "BGZF seek by virtual file pointer",
+      "status": "oracle-backed",
+      "harness": "tools/bgzf-conformance",
+      "why": "BlockCompressedInputStream.seek is what every indexed query stands on, and it is stricter and odder than a seek: an offset may equal its block's length only where the rest of the file is nothing or the terminator, a seek to an empty block lands in the block after it, a seek into the block already held uses that block's whole length whatever has been read of it, and a block whose framing is refused is passed over for the next one rather than thrown. The dump carries its files, so the port reads the same bytes whatever its own deflater writes.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "SeekDump",
+          "golden": "crates/htsjdk-bgzf/tests/data/seek.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "bam-codec",
+      "title": "BAM record codec",
+      "status": "oracle-backed",
+      "harness": "tools/bam-conformance",
+      "why": "The BAM record codec is pure integer work, so unlike the math corpus there is no reason to expect emulation to change it. That is the hypothesis; this measures it, because \"no reason to expect\" is how decision 0004's wrong assumption got in.",
+      "compare": {
+        "mode": "named"
+      },
+      "cases": [
+        {
+          "dump": "BamCodecDump",
+          "golden": "crates/htsjdk-bam/tests/data/bam_codec.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "bam-empty-block",
+      "title": "Empty BGZF blocks inside a BAM",
+      "status": "oracle-backed",
+      "harness": "tools/bam-conformance",
+      "why": "htsjdk 5.0.0's BlockCompressedInputStream returns -1 to a read call that starts at an empty block and returns short at one met partway, and BAMFileReader reads each field with its own call: so an empty block before the end of a BAM is invisible inside a field, ends the records silently at a record's length, and is a premature EOF anywhere else. 6.0.0 skips them; BamReader::with_empty_blocks reads as 5.0.0 does.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "BamEmptyBlockDump",
+          "golden": "crates/htsjdk-bam/tests/data/bam_empty_block.txt.gz",
+          "why": "29 rows (the uncompressed BAM and 28 cases) from a local run of this dump against the htsjdk 5.0.0 jars (OpenJDK 17, macOS arm64, -Dsamjdk.use_libdeflate=false), not yet from the pinned container. The rows hold no compressed bytes, so the platform's zlib does not enter."
+        }
+      ]
+    },
+    {
+      "id": "bam-file",
+      "title": "BAM file and header",
+      "status": "oracle-backed",
+      "harness": "tools/bam-conformance",
+      "why": "These carry compressed bytes, so unlike the record codec they do depend on the deflate implementation. Decision 0001 pins it; this is what would catch that pin coming loose.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "BamFileDump",
+          "golden": "crates/htsjdk-bam/tests/data/bam_file.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "bam-header-version",
+      "status": "oracle-backed",
+      "title": "Which @HD version a written BAM carries",
+      "harness": "tools/bam-conformance",
+      "why": "BAMFileWriter has two header paths and they disagree. The ordinary writer goes through SAMFileWriterImpl.writeHeader, which encodes with keepExistingVersionNumber = FALSE and rebuilds the @HD line from a fresh SAMFileHeader, so a written BAM carries the CURRENT version whatever the input said. The static BAMFileWriter.writeHeader(BinaryCodec, SAMFileHeader) passes TRUE and keeps it, and is only reachable from the block-copy reheader path. This port calls one function for both and keeps the input's version in each, which is right for the reheader and wrong for the writer. No existing fixture can see it: every one of them builds its header with new SAMFileHeader(), whose constructor already sets the current version. The dump also asks whether VN can sit anywhere but first, since the reference rebuilds the line rather than editing it, and records the answer rather than assuming it.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "BamHeaderVersionDump",
+          "golden": "crates/htsjdk-bam/tests/data/bam_header_version.txt.gz",
+          "why": "8 rows, no files: four headers, each encoded with keepExistingVersionNumber = true and also written through SAMFileWriterFactory. One already current, one at VN:1.5, one at VN:1.5 parsed from text whose @HD line puts SO before VN, and one at VN:1.4 beside a sort order. From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 32197064547, and byte for byte what this laptop produced."
+        }
+      ]
+    },
+    {
+      "id": "fasta-reference-writer",
+      "status": "oracle-backed",
+      "title": "The FASTA, the .fai and the .dict FastaReferenceWriter writes",
+      "harness": "tools/bam-conformance",
+      "why": "Three GATK tools write a reference through this class and none of them can be ported until it is. THE INDEX OFFSET IS TAKEN AFTER THE HEADER LINE, so it counts this sequence's header bytes and every byte before it. BYTES-PER-LINE IS BASES-PER-LINE PLUS ONE always, even for a sequence shorter than one line. A SEQUENCE IS TERMINATED BY EXACTLY ONE NEWLINE, written when the sequence is closed rather than after each line, so a length that is a multiple of the width gets no blank line. THE LINE WIDTH IS PER SEQUENCE rather than per file. APPENDING IN CHUNKS IS THE SAME FILE as appending at once, because the breaks come from a running count. THE MD5 IS OF THE UPPER-CASED BASES, computed chunk by chunk, so a lower-case sequence keeps its case in the FASTA and hashes as though it did not. AND THE REFUSALS ARE PART OF THE CONTRACT: a blank in a name, a control character, an empty name, a sequence with no bases, a repeated name, a base that is not IUPAC and a line width of zero are each a different class or message, while a TAB in a description is allowed.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "FastaReferenceWriterDump",
+          "golden": "crates/htsjdk-bam/tests/data/fasta_reference_writer.txt.gz",
+          "why": "Re-measured with the empty-reference refusal among the cases, in the pinned container on a real x86-64 runner, as the candidate artefact of run 34413512878: `close()` with no sequence started at all throws `IllegalStateException: no sequences were added to the reference`, which gatk-rs's `ShiftFasta` covering array found by shifting no contig. 38 rows, no files: eight writers run to completion and eleven run into a refusal, each printing its FASTA, its .fai and its .dict as escaped text. The eight cover the default width, a width that divides the length, a sequence shorter than one line, two sequences at different widths in one file, the same sequence appended in three unaligned chunks, mixed case with IUPAC codes, and the md5 over lower and upper case. From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 32272833549, and byte for byte what this laptop produced."
+        }
+      ]
+    },
+    {
+      "id": "indexed-fasta",
+      "title": "Reading a FASTA through its .fai",
+      "status": "oracle-backed",
+      "harness": "tools/bam-conformance",
+      "why": "Re-derived in the pinned container on a real x86-64 runner, as the candidate artefact of run 34050428554, and identical to the local smoke run. A query is answered by SEEKING, not by scanning: the first base's byte offset is computed from the .fai's bases-per-line and bytes-per-line, and every line boundary the query crosses is a jump over a terminator whose length is the difference between those two columns. Nothing ever looks for a newline, so a reader that scans for one agrees with htsjdk on well-formed files and disagrees on the rest, and a CRLF file is read correctly only because the index says the terminator is two bytes. The bounds are htsjdk's own and one of them looks wrong: the malformed-query test is start > stop + 1, so an EMPTY query is legal and answers with no bases, while start > stop by two is refused. Past the end of a contig is refused by the INDEX rather than by the read, so it is the .fai's size column that decides, not the file's length. This suite exists because gatk-engine reached a FASTA through noodles-fasta, and what a GATK tool sees is htsjdk's reader.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "IndexedFastaDump",
+          "golden": "crates/htsjdk-bam/tests/data/indexed_fasta.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "bam-reheader",
+      "title": "BAM reheader",
+      "status": "oracle-backed",
+      "harness": "tools/bam-reheader-conformance",
+      "why": "The reheadered BAM is block-copied, so it carries compressed bytes and depends on the deflate pin (decision 0001), exactly like the BAM file goldens. Comment rows share a (kind, case) key so only the last per case is diffed here, but the reheadered hex encodes every comment in its header, so any comment drift shows up there.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "ReheaderDump",
+          "golden": "crates/htsjdk-bam/tests/data/bam_reheader.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "bam-gather",
+      "title": "BAM gather",
+      "status": "oracle-backed",
+      "harness": "tools/bam-gather-conformance",
+      "why": "The gathered BAM is block-copied, so it carries compressed bytes and depends on the deflate pin (decision 0001). Input rows share a (kind, case) key so only the last per case is diffed here, but the gathered hex is the concatenation of them all.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "GatherDump",
+          "golden": "crates/htsjdk-bam/tests/data/bam_gather.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "bam-tag-read",
+      "status": "oracle-backed",
+      "title": "Reading a tag block, and the two types that do not survive a round trip",
+      "harness": "tools/bam-conformance",
+      "why": "The write side of BinaryTagCodec is pinned; this is the read side, which is what the CRAM slice header's tag section and every BAM record's tags come back through. EVERY NARROW INTEGER WIDENS TO ONE TYPE: c, C, s, S and i all return a Java Integer, so the width the file chose stops existing on the way in and the type a rewrite picks comes from the value alone. THE ROUND TRIP IS NOT THE IDENTITY, AND EXACTLY TWO TYPES BREAK IT: an 'I' holding a small value is rewritten as 'c', and an 'H' is rewritten as a 'B' array one byte longer. THERE IS NO IN-MEMORY H AT ALL: it decodes into the same byte[] a signed B array does, so both codecs carry a dead branch for writing one back, and XX:H:48656C re-encodes as XX:B:c,72,101,108. 'A' IS A SIGNED BYTE CAST TO A CHAR, so the byte 0xE9 becomes U+FFE9 and the character in memory is not the one in the file, though the bytes survive because the write truncates it back. THE 'I' RANGE CHECK CANNOT FIRE, because the value is masked to 32 bits before it is checked against the 32-bit range. THE LIST COMES BACK SORTED BY THE PACKED SHORT, so by the SECOND character first, and a repeated tag replaces rather than duplicates, with the LAST occurrence winning. AND THE UNSIGNED FLAG OF AN ARRAY IS ONLY THE CASE OF ITS TYPE LETTER: the elements stay signed, so a C array holding 0xFF comes back as -1.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "BinaryTagCodecReadDump",
+          "golden": "crates/htsjdk-bam/tests/data/bam_tag_read.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens-bam-tag-read artefact of run 31093032906, the golden-pending run of htsjdk-rs #123. Regenerated under htsjdk 5.0.0 from run 39728635215 of htsjdk-rs #271: one row moved, the unterminated string, which 5.0.0 refuses with a SAMFormatException where 4.2.0 ran off the buffer. 62 rows built from bytes the dump lays out itself rather than from a file htsjdk wrote, because the two most interesting inputs are ones htsjdk never writes: an 'I' holding a small value and an 'H' at all. Every row carries the bytes it came from, so the golden is readable without the dump beside it. The runner's dump and this laptop's are byte-identical, which is recorded and changes nothing: decision 0008 says where a golden may come from, not how likely the two are to agree."
+        }
+      ]
+    },
+    {
+      "id": "quality-util",
+      "title": "QualityUtil conversions and its error-probability table",
+      "status": "oracle-backed",
+      "harness": "tools/quality-util-conformance",
+      "why": "QualityUtil was ported three times inside picard-rs, each time with f64::log10 and f64::round, and neither is the function Java calls. It moves here, and it arrives with the dump that settles the two places it can still differ: the static table is built with Math.pow, which decision 0007 deferred and decision 0027 bounded at 1 ulp, and getPhredScoreFromErrorProbability closes on Math.round, which is half up where Rust's is half away from zero. Both are measured here rather than argued. The golden was produced by the pinned container on real x86-64 and is re-derived on every run.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "QualityUtilDump",
+          "golden": "crates/htsjdk-bam/tests/data/quality_util.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "query",
+      "title": "QueryInterval, Chunk coalescing and the bins a region reaches",
+      "status": "oracle-backed",
+      "harness": "tools/query-conformance",
+      "why": "The first half of a BAI query, and the half a consumer writes by hand when it is missing: picard-rs's MergeSamFiles port did, and gatk-rs names QueryInterval and Chunk without reaching either from here. Two conventions carry most of the behaviour and neither is obvious -- an end of 0 means 'to the end of the reference', and adjacency is merged as well as overlap, in both the interval list and the chunk list. A third is only visible against the reference: overlaps closes on CoordMath.encloses, so an inverted interval overlaps itself. The bin set is dumped as well: regionToBins converts a 1-based region to 0-based, masks both ends to 29 bits and answers null on an empty one, and htsjdk's own source carries three TODOs about that conversion.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "QueryDump",
+          "golden": "crates/htsjdk-bam/tests/data/query.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "duplicate-scoring",
+      "title": "DuplicateScoringStrategy, its clamps and its tie-break",
+      "status": "oracle-backed",
+      "harness": "tools/duplicate-scoring-conformance",
+      "why": "The score is a short and every step of it is written to stay away from overflow: the quality sum is clamped at Short.MAX_VALUE/2, the random branch masks 14 bits and shifts by Short.MIN_VALUE/4, and a vendor-failed record is discounted by Short.MIN_VALUE/2 once per end. Those clamps are where two records tie, and the tie-break is what decides which read a BAM keeps, so they are measured rather than reasoned about. picard-rs ported this inside MarkDuplicates; it is htsjdk's, and MarkDuplicatesSpark reaches it too.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "DuplicateScoringDump",
+          "golden": "crates/htsjdk-bam/tests/data/duplicate_scoring.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "downsampling",
+      "title": "ConstantMemoryDownsamplingIterator's threshold and statistics",
+      "status": "oracle-backed",
+      "harness": "tools/downsampling-conformance",
+      "why": "The keep decision is a pure function of the read name, so it is easy to port and easy to port wrongly: the threshold is Integer.MIN_VALUE + (int) Math.round(range * proportion), where the cast keeps the low 32 bits and the addition wraps. At a proportion of 1 that wrap IS the behaviour, and a port doing the same arithmetic in 64 bits keeps everything at proportions where the reference does not. Seven proportions and two seeds, plus the iterator's own statistics, which divide by the seen count and answer NaN before anything has been seen.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "DownsamplingDump",
+          "golden": "crates/htsjdk-bam/tests/data/downsampling.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "filter",
+      "title": "The record filters, in both forms of filterOut",
+      "status": "oracle-backed",
+      "harness": "tools/filter-conformance",
+      "why": "AlignedFilter, ReadNameFilter and TagFilter were ported inside picard-rs's FilterSamReads, which is the tool that composes them rather than the library that owns them. They move here with the dump that covers the part a port gets wrong: the pair form of filterOut, which is not the single form applied twice and is asymmetric in a different way in each of the three. The golden was produced by the pinned container on real x86-64 and is re-derived on every run.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "FilterDump",
+          "golden": "crates/htsjdk-bam/tests/data/filter.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "histogram",
+      "title": "Histogram statistics",
+      "status": "oracle-backed",
+      "harness": "tools/histogram-conformance",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "HistogramDump",
+          "golden": "crates/htsjdk-metrics/tests/data/histogram.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "sam-text",
+      "title": "SAM text records",
+      "status": "oracle-backed",
+      "harness": "tools/sam-text-conformance",
+      "compare": {
+        "mode": "named"
+      },
+      "cases": [
+        {
+          "dump": "SamTextDump",
+          "golden": "crates/htsjdk-bam/tests/data/sam_text.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "sam-file",
+      "title": "Whole SAM files",
+      "status": "oracle-backed",
+      "harness": "tools/sam-text-conformance",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "SamFileDump",
+          "golden": "crates/htsjdk-bam/tests/data/sam_file.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "sam-stringency",
+      "title": "SAM line errors at each stringency",
+      "status": "oracle-backed",
+      "harness": "tools/sam-text-conformance",
+      "why": "htsjdk 5.0.0 reports an empty field, a reference name the dictionary lacks, an invalid read base and a tag TextTagCodec cannot decode through the stringency, so only STRICT refuses on that alone; LENIENT and SILENT parse on, where an empty number is fatal, a name, CIGAR or base is written back as read (an empty one too), an undecodable tag is dropped, and a tag name that is not two characters is setAttribute's IllegalArgumentException at every stringency.",
+      "compare": {
+        "mode": "named"
+      },
+      "cases": [
+        {
+          "dump": "SamStringencyDump",
+          "golden": "crates/htsjdk-bam/tests/data/sam_stringency.txt.gz",
+          "why": "208 rows (52 lines and their results at three stringencies) from a local run of this dump against the htsjdk 5.0.0 jars (OpenJDK 17, macOS arm64), checked against the pinned image with run_suite.py. Nothing in it depends on the platform."
+        }
+      ]
+    },
+    {
+      "id": "validator",
+      "title": "SamFileValidator, in its own words",
+      "status": "oracle-backed",
+      "harness": "tools/validator-conformance",
+      "why": "The last class of the call-site list. picard-rs ported the validator and the Picard tool that drives it together, because there was nowhere here to put the first half; this suite measures the half that is htsjdk's, the checks and the SAMValidationError.toString rendering, against the reference class directly rather than through the tool. The corpus is nine SAM files, each broken in one way, read from disk by both sides so the harness and the test measure the same bytes rather than two transcriptions.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "ValidatorDump",
+          "golden": "crates/htsjdk-bam/tests/data/validator.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "bai",
+      "title": "BAM index (write side)",
+      "status": "oracle-backed",
+      "harness": "tools/bam-conformance",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "BaiDump",
+          "golden": "crates/htsjdk-bam/tests/data/bai.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "bai-libdeflate",
+      "title": "BAM index (write side), htsjdk 5.0.0's default deflater",
+      "status": "oracle-backed",
+      "harness": "tools/bam-conformance",
+      "why": "BamWriter::new deflates as htsjdk 5.0.0 does by default, with libdeflate, and a BAI records block addresses, so the index follows the deflater as the BAM does. The image turns libdeflate off for every other suite (decision 0047); this one turns it back on.",
+      "java_props": [
+        "-Dsamjdk.use_libdeflate=true"
+      ],
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "BaiDump",
+          "golden": "crates/htsjdk-bam/tests/data/bai_libdeflate.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "bam-query",
+      "title": "Indexed BAM queries end to end",
+      "status": "oracle-backed",
+      "harness": "tools/bam-conformance",
+      "why": "query, queryAlignmentStart and queryUnmapped over a BAM and BAI that 5.0.0 writes itself: the chunks of each interval merged, a seek to each chunk and records read while the pointer is before its end, then the interval filter, which counts placed unmapped reads as overlapping and refuses unoptimized intervals. The dump carries its files, so the port reads the same bytes whatever its own deflater writes.",
+      "compare": {
+        "mode": "keyed",
+        "skip_kinds": [
+          "bam",
+          "bai"
+        ],
+        "$why": "The bam and bai rows are the files the queries run on, and their bytes are the JVM's zlib, which may differ between this laptop and the container. The query rows do not depend on them, and the port is tested on the committed files."
+      },
+      "cases": [
+        {
+          "dump": "BamQueryDump",
+          "golden": "crates/htsjdk-bam/tests/data/bam_query.txt.gz",
+          "why": "From a local run of this dump against the htsjdk 5.0.0 jars (OpenJDK 17, macOS arm64, -Dsamjdk.use_libdeflate=false); CI re-derives it. The bam and bai rows hold the JDK zlib's bytes, the query rows do not depend on them."
+        }
+      ]
+    },
+    {
+      "id": "bam-csi-query",
+      "title": "Indexed BAM queries through a CSI index",
+      "status": "oracle-backed",
+      "harness": "tools/bam-conformance",
+      "why": "CSIIndex is not a BAI with other parameters: there is no linear index, so a query's minimum offset is the l_offset of the lowest-level bin holding its start, else of a sibling to its left, else of a parent; the bins come from min_shift and depth; getStartOfLastLinearBin is the last bin's l_offset in the file, pseudo-bins included, so queryUnmapped on samtools' default CSI seeks to 0 and fails. htsjdk reads CSI and does not write it, so the dump queries a committed BAM through two CSIs samtools 1.25 wrote (min shift 14 and 10).",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "BamCsiQueryDump",
+          "golden": "crates/htsjdk-bam/tests/data/bam_csi_query.txt.gz",
+          "why": "From a local run of this dump against the htsjdk 5.0.0 jars (OpenJDK 17, macOS arm64, -Dsamjdk.use_libdeflate=false); CI re-derives it. The one refusal's message names the BAM's path, which the dump writes as <dir>."
+        }
+      ]
+    },
+    {
+      "id": "sorting-collection",
+      "title": "SortingCollection: what comes back after spills",
+      "status": "oracle-backed",
+      "harness": "tools/bam-conformance",
+      "why": "Every sort that does not fit in memory goes through SortingCollection, and its order is not only the comparator's: equal records come back in the order they were added, because each batch goes through Arrays.parallelSort, which is stable for objects, and the MergingIterator's TreeSet breaks a tie between runs by the run's serial number. A batch spills on the NEXT add, so exactly maxRecordsInRam records never touch the disk, and the last batch spills at doneAdding only if something already has; zero is refused by the constructor. The dump sorts 500 records on keys 0..19 under eight maxRecordsInRam values and records both the order and the number of temporary files.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "SortingCollectionDump",
+          "golden": "crates/htsjdk-bam/tests/data/sorting_collection.txt.gz",
+          "why": "From a local run of this dump against the htsjdk 5.0.0 jars (OpenJDK 17, macOS arm64); CI re-derives it. Nothing in it depends on the platform."
+        }
+      ]
+    },
+    {
+      "id": "sbi",
+      "title": "SBIIndexWriter, whose two counters are different numbers",
+      "status": "oracle-backed",
+      "harness": "tools/sbi-conformance",
+      "why": "The splitting index says where a BAM may be cut, and its bytes are decided by two counters rather than by its format. An offset is written every granularity records starting with the first, and finish writes the final offset as well, so an index over n records holds ceil(n / granularity) + 1 offsets while the header records n. gatk-rs ports this inside CreateHadoopBamSplittingIndex; it is htsjdk's.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "SbiDump",
+          "golden": "crates/htsjdk-bam/tests/data/sbi.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "build-index",
+      "title": "BuildBamIndex (read-side BAI)",
+      "status": "oracle-backed",
+      "harness": "tools/build-index-conformance",
+      "why": "The read-side .bai carries compressed-stream virtual offsets, so it depends on the deflate pin (decision 0001) exactly like the BAM goldens, and it differs from the write-side BAI.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "BuildIndexDump",
+          "golden": "crates/htsjdk-bam/tests/data/build_index.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "samfiles",
+      "title": "SamFiles.findIndex, whose order is replace before append",
+      "status": "oracle-backed",
+      "harness": "tools/samfiles-conformance",
+      "why": "A consumer that looks for reads.bam.bai only answers an interval query with zero records when htsjdk wrote reads.bai, which is how gatk-rs's CountReads lost two reads of a covering-array row (IPNP-BIPN/gatk-rs#1020). Both names are htsjdk's and the order between them is not the one a summary suggests: the extension is REPLACED before it is APPENDED, so a .csi beside reads.bam beats a reads.bam.bai beside the same file; a CRAM has no replaced .csi at all; a DIRECTORY named like an index is stepped over because Files.isRegularFile refuses it; and finding nothing resolves the path's symbolic links and searches again at the real location. Each row carries its layout as well as its answer, so the port rebuilds the directory from the dump rather than keeping a second copy of the table.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "SamFilesDump",
+          "golden": "crates/htsjdk-bam/tests/data/sam_files.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "tabix-index",
+      "title": "TabixIndexCreator, whose chunk is closed by the feature after it",
+      "status": "oracle-backed",
+      "harness": "tools/tabix-conformance",
+      "why": "A block-compressed feature file gets a tabix index and a plain one gets a Tribble index, and gatk-rs writes only the second: the last row of IndexFeatureFile's covering array is the reference writing a .tbi where the port refuses (IPNP-BIPN/gatk-rs#1030). The class is htsjdk's and half of it is here already, since the creator drives the same BinningIndexBuilder a .bai is built with. What is not is the half that decides the layout: a feature cannot be indexed until the NEXT one arrives, because the next feature's start is what closes the previous one's chunk; the bin comes from regionToBin(start - 1, end) because getIndexingBin returns null; a feature with no end is one base for the bin and a SHIFTED window for the linear index; and the name block counts its null terminators. Each case is dumped twice, as the body and as the block-compressed file, so the composition is pinned as well as the arithmetic.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "TabixIndexDump",
+          "golden": "crates/htsjdk-tribble/tests/data/tabix_index.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "tabix-query",
+      "title": "Tabix queries: TabixReader lines and TabixFeatureReader VCF records",
+      "status": "oracle-backed",
+      "harness": "tools/tabix-conformance",
+      "why": "TabixReader is the C tabix's query rather than BAMFileSpan's: chunks below the linear index's minimum dropped, contained chunks dropped, overlaps cut, chunks in one block merged; a line's interval from its preset (REF's length or an INFO END= found only at the start or after a ';', BED's end column); the iteration stopping at the first line on another contig or past the end. TabixFeatureReader then filters again by the decoded record. The dump writes a VCF and a BED with their .tbi and answers 88 line queries and 8 VCF queries.",
+      "compare": {
+        "mode": "keyed",
+        "skip_kinds": [
+          "file"
+        ],
+        "$why": "The file rows are the data and index the queries run on, BGZF by the JVM's zlib, which may differ between this laptop and the container; the query rows do not depend on them, and the port is tested on the committed files."
+      },
+      "cases": [
+        {
+          "dump": "TabixQueryDump",
+          "golden": "crates/htsjdk-tribble/tests/data/tabix_query.txt.gz",
+          "why": "From a local run of this dump against the htsjdk 5.0.0 jars (OpenJDK 17, macOS arm64, -Dsamjdk.use_libdeflate=false); CI re-derives it."
+        }
+      ]
+    },
+    {
+      "id": "vcf-gz-on-the-fly",
+      "title": "A .vcf.gz and its .tbi written in one pass",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "why": "VariantContextWriterBuilder on a block-compressed output: VCFWriter over a BlockCompressedOutputStream with a TabixIndexCreator fed each record's virtual pointer before its line, finalized at close after the last block is flushed and the terminator written, so the last chunk ends at the terminator. A dictionary only sizes the builder, but a contig it does not name is a NullPointerException. The index carries block addresses, so it follows the deflater: the suite runs with 5.0.0's default, libdeflate, which the port's BgzfWriter also defaults to, and compares both files' bytes.",
+      "java_props": [
+        "-Dsamjdk.use_libdeflate=true"
+      ],
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "VcfGzOnTheFlyDump",
+          "golden": "crates/htsjdk-vcf/tests/data/vcf_gz_on_the_fly.txt.gz",
+          "why": "From a local run of this dump against the htsjdk 5.0.0 jars (OpenJDK 17, macOS arm64, -Dsamjdk.use_libdeflate=true); CI re-derives it."
+        }
+      ]
+    },
+    {
+      "id": "textual-index",
+      "title": "TextualBAMIndexWriter, whose spacing is not uniform",
+      "status": "oracle-backed",
+      "harness": "tools/textual-index-conformance",
+      "why": "The only place a BAM index is written as anything but bytes, and its format is a set of decisions nobody would make twice the same way: an empty reference prints n_bin=0 with no space where every other line prints n_bin= 4 with one, the pseudo-bin is counted with the real bins and printed after them out of numeric order always claiming two chunks, and the numbers are Long.toString(value, 16), a SIGNED hexadecimal. gatk-rs ports this inside PrintFileDiagnostics; the format is htsjdk's.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "TextualIndexDump",
+          "golden": "crates/htsjdk-bam/tests/data/textual_index.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "interval-list",
+      "title": "Interval lists",
+      "status": "oracle-backed",
+      "harness": "tools/interval-conformance",
+      "why": "Some cases have an empty value: an empty interval list is a result, not a missing row, so valueless lines are kept rather than skipped.",
+      "compare": {
+        "mode": "named",
+        "allow_missing_value": true
+      },
+      "cases": [
+        {
+          "dump": "IntervalListDump",
+          "golden": "crates/htsjdk-bam/tests/data/interval_list.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "vcf-header",
+      "title": "VCF headers",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "compare": {
+        "mode": "named"
+      },
+      "cases": [
+        {
+          "dump": "VcfHeaderDump",
+          "golden": "crates/htsjdk-vcf/tests/data/vcf_header.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "vcf-header-parse",
+      "title": "Reading a VCF header",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "why": "Everything else here writes VCF; nothing reads one, and GATK's VariantWalker cannot exist without a reader. Two layers are measured. VCFHeaderLineTranslator's VCF4Parser is a hand-written scanner whose switch falls through from the '<' case into the '>' case, so an unquoted '<' away from position 0 is dropped, an unquoted '>' anywhere is dropped, and a line that does not end in '>' loses its last field entirely and silently: a port written from the VCF specification would keep those characters and store that field. Quotes are a toggle rather than a delimiter, because the quote test precedes the in-quote test, so a quote in the middle of an unquoted value opens a quoted region and the comma after it stops separating fields; inside a quote a backslash before anything but a quote or a backslash is kept together with the character. VCFCodec.readActualHeader is the second layer: it splits the version line on every '=' and records a version only when that yields exactly two fields, so a line with an extra '=' records nothing and fails later with a different message. The refusals carry their messages because the messages separate two failures of the same file. Only unstructured meta lines are fed to the frame; turning an INFO line into a typed compound header line is the next layer and is measured on its own, since mixing them would leave a failure ambiguous between the two.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "VcfHeaderParseDump",
+          "golden": "crates/htsjdk-vcf/tests/data/vcf_header_parse.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "vcf-header-lines",
+      "title": "One ## line into a typed header line",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "why": "The scanner suite says which pairs a line carries; this says what they mean, and it is where the refusals are. Four different exception classes come out of this layer and which one a file gets is a property of the field that is wrong: Number=x throws java.lang.NumberFormatException because nothing wraps Integer.parseInt, Number=-1 throws TribbleException$InvalidHeader, Number=0 on a non-Flag type throws java.lang.IllegalArgumentException from validate(), and Type=integer throws a plain TribbleException without the malformed-header prefix. Two of those are unchecked Java exceptions that no catch in the codec touches, so a malformed Number does not report a malformed header at all, and a port that funnelled every failure into one error type would answer a different question. Three asymmetries make the same line valid or invalid depending on context rather than on the line: INFO allows Type=Flag and FORMAT does not; a Flag with a non-zero count is silently rewritten to zero rather than refused, which is a value change and not an error; and Source and Version are read only from VCF 4.2, while under 4.1 they are not recommended tags either, so the tag-order check rejects the same line the 4.2 codec accepts. The rendered line is compared rather than the fields, because the rendering is what a writer emits and it carries the quoting rule as well as the values.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "VcfHeaderLineDump",
+          "golden": "crates/htsjdk-vcf/tests/data/vcf_header_lines.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "vcf-record",
+      "title": "VCF records",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "compare": {
+        "mode": "named"
+      },
+      "cases": [
+        {
+          "dump": "VcfRecordDump",
+          "golden": "crates/htsjdk-vcf/tests/data/vcf_record.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "vcf-file",
+      "title": "Whole VCF files",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "compare": {
+        "mode": "named"
+      },
+      "cases": [
+        {
+          "dump": "VcfFileDump",
+          "golden": "crates/htsjdk-vcf/tests/data/vcf_file.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "vcf-record-parse",
+      "title": "Reading one VCF data line",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "why": "The vcf-record suite measures writing a record; this measures reading one, which is what GATK's VariantWalker needs and what nothing here has done before. Genotypes are excluded on purpose: htsjdk defers them through LazyGenotypesContext and the deferral is itself observable, so it is its own slice, and this stops at the eight site columns. Five behaviours decide what a record means and none is in the VCF specification. The splitter is not String.split: ParsingUtils.split fills a fixed-size array, steps over a delimiter at position zero instead of producing an empty first token, and condenses every trailing column into the last slot, so a line starting with a tab loses its first character and every genotype column after the first arrives joined back together in parts[8], which is why the column check compares against nine whatever the sample count. END overrides the stop and nothing validates it, so a record can end before it starts. A declared Flag written as KEY=0 is dropped from the attributes entirely rather than stored as false, and a bare key whose header type is not Flag becomes the string \".\" rather than a flag, so the header changes what a record contains. REF is upper-cased silently, so a lower-case REF is a rewrite and not an error. And an ALT of \".\" is checked and then not added, so the record carries one allele rather than two. The refusals are compared with their classes because parseQual throws a NumberFormatException that nothing catches while the neighbouring failures are TribbleExceptions carrying a line number. Attributes and filters are sorted in the dump: they live in a HashMap and a HashSet upstream, so their iteration order is not a property of the file and comparing it would compare the JDK.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "VcfRecordParseDump",
+          "golden": "crates/htsjdk-vcf/tests/data/vcf_record_parse.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "vcf-genotype-parse",
+      "title": "Reading the genotype columns",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "why": "The vcf-record-parse suite stops at the eight site columns; this is the rest, which htsjdk defers through LazyGenotypesContext until something asks for it. Four behaviours decide what a genotype contains and none is in the VCF specification. The GT separators are three characters, not two: VCFConstants.PHASING_TOKENS is a slash, a pipe and a backslash, and the split is a StringTokenizer, which drops empty tokens, so a backslash separates alleles like a slash does and 0//1, /0/1 and 0/1/ all yield the same two alleles as 0/1. A malformed AD or PL is silently dropped, because decodeInts catches NumberFormatException and returns null, which the builder stores as no-AD, while two lines further down the same method DP goes through a bare Integer.parseInt whose failure is not caught at all: the same malformed integer either disappears or aborts the record, decided by which key it was under. GT must be at position 0 when present and, before VCF 4.1, must be present at all, so the same record is valid or invalid depending on a header line. And a key with no value is skipped just as a value of \".\" is, but only the second had to be looked at, which shows in FT where \".\" means unfiltered rather than absent. GL is excluded: converting it to PL runs through GenotypeLikelihoods.fromGLField, which is floating-point work with its own rounding, and folding it in here would mix a numeric question into a parsing one.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "VcfGenotypeParseDump",
+          "golden": "crates/htsjdk-vcf/tests/data/vcf_genotype_parse.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "vcf-lazy-writer-samples",
+      "title": "A copied record's genotype columns under a writer whose samples are not the file's",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "why": "Frozen from the candidate artefact of run 39764832475, identical to the local run. VCFEncoder writes a LazyGenotypesContext's text verbatim without consulting the writer's header, so a record nothing looked at keeps its own sample columns, in its own order and number, under a header naming them in another order, a subset, a superset, other names, or no samples at all. A record that was looked at is decoded and written by sample name in the header's order instead, with a missing genotype for a sample the record lacks. A file whose samples are not sorted is decoded at the read by parseVCFLine, so its records take the decoded path even untouched, which is MergeVcfs with inputs whose sample columns are ordered differently. Each case is read with VCFFileReader and written with VariantContextWriter, copied and touched.",
+      "expect_rows": 16,
+      "expect_contains": [
+        "write\tsorted\ts1,s0\tcopy\tok\t",
+        "FORMAT\\ts1\\ts0\\nchr1\\t100\\t.\\tA\\tT\\t50\\tPASS\\tDP=10\\tGT:GQ:DP\\t0/1:60:10\\t1/1:70:20\\n",
+        "write\tsorted\t\tcopy\tok\t",
+        "write\tunsorted\ts0,s1\tcopy\tok\t"
+      ],
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "VcfLazyWriterSamplesDump",
+          "golden": "crates/htsjdk-vcf/tests/data/vcf_lazy_writer_samples.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "vcf-lazy-genotypes",
+      "title": "What the genotype columns are written from, and what changes it",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "why": "Re-derived in the pinned container on a real x86-64 runner, as the candidate artefact of run 34050428554, and identical to the local smoke run. VCFCodec never parses a line's genotype columns: it hands the substring to a LazyGenotypesContext, and VCFEncoder writes that text back VERBATIM -- the FORMAT column with it -- for any record nothing has looked at. So a copied record keeps the FILE's key order while a touched one gets the computed one, GT first and the rest sorted, and the two differ on any file whose FORMAT is not already in that order. What makes it a trap rather than a detail is that a READ is enough: decode() ends with unparsedGenotypeData = null, and every accessor that reaches a genotype runs it, so looking at a genotype changes the bytes of the next write. size() and isEmpty() are the exceptions, answered from the unparsed count. The suite measures all three states -- copied, read, rebuilt -- on a record whose FORMAT is out of order, on one that is already in order, on one with a trailing missing field the recomputed path trims, and on one whose FORMAT is a single key.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "VcfLazyGenotypesDump",
+          "golden": "crates/htsjdk-vcf/tests/data/vcf_lazy_genotypes.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "vcf-deferred-genotypes",
+      "title": "When, and with whose line, a deferred genotype block is refused",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "why": "Frozen from the candidate artefact of run 39760001813, identical in runs 39760014679 and 39760028056 and to the local run. Decision 0048. VCFCodec parses a line's genotype columns on first access, and createGenotypeMap then runs with the codec as it stands, not as it stood when the line was read: lineNo is the counter after the line the codec read last, and parts, which the 'too many keys' message quotes for both its keys and its values, is that line's split. VCFFileReader's iterator reads one record ahead, so a tool touching record N as it is handed out is told N+1's line number and shown N+1's columns, a tool that collected every record first is told the last line's, and only a caller driving VCFCodec itself gets the record's own. The count check names the record's own contig and position with the codec's line number; the allele-index refusals are InternalCodecException and carry no line. size() and isEmpty() never parse and answer the header's sample count. A record nothing looks at is never parsed, so a malformed file copied through is written verbatim and the write succeeds, which is what Picard's SortVcf and MergeVcfs do with it. A file whose samples are not sorted is decoded at the read anyway, and that refusal, raised inside the reader, gets the reader's ', for input source:' suffix that a late one never does.",
+      "expect_rows": 38,
+      "expect_contains": [
+        "access\tstream\t1\tthrow\thtsjdk.tribble.TribbleException\tThe provided VCF file is malformed at approximately line number 10:",
+        "access\twhole\t1\tthrow\thtsjdk.tribble.TribbleException\tThe provided VCF file is malformed at approximately line number 13:",
+        "access\tcodec\t1\tthrow\thtsjdk.tribble.TribbleException\tThe provided VCF file is malformed at approximately line number 9:",
+        "write\tcopy\tok\t",
+        "read\tunsorted\tthrow\t"
+      ],
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "VcfDeferredGenotypesDump",
+          "golden": "crates/htsjdk-vcf/tests/data/vcf_deferred_genotypes.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "vcf-read",
+      "status": "oracle-backed",
+      "title": "Reading a whole VCF file",
+      "harness": "tools/vcf-conformance",
+      "why": "H.2's read side above the line: the loop that joins the header frame, one data line and one genotype block, each of which already has a suite, into a whole file. The state the codec carries BETWEEN those calls is what this measures, and none of it is visible in a single line. The line counter is shared and incremented in two places, so the SAME malformed line reports two different numbers: decodeLine's column check runs before parseVCFLine's lineNo++ and generateException runs after it, measured here as Line 12 and line number 13 for two records at the same file line. A line beginning with '#' anywhere in the body decodes to null rather than to a record or a refusal, so a reader that collects decode results silently loses records. The version is read once and it selects a text transformer applied to every INFO and every genotype value for the rest of the file, so the same data line means different things in a v4.2 file and a v4.3 one; the decode also runs BEFORE the Flag test, so under 4.3 a declared Flag written DB=%30 is dropped exactly as DB=0 is. That transformer's decoder is Integer.parseInt(s, 16), which accepts a sign, so %+1 is U+0001 and %-1 is left alone, and a failed escape is emitted with the '%' NOT skipped, which is why %%41 decodes to %A. And the header handed back is not the header the file contains: doOnTheFlyModifications defaults to true, so a standard INFO or FORMAT ID whose count or type disagrees with htsjdk's is replaced WHOLESALE, description included, while a description that disagrees on its own is kept because REPAIR_BAD_DESCRIPTIONS is false; and the file's own fileformat line is deleted by the VCFHeader constructor and a SYNTHESIZED one prepended by getMetaDataInInputOrder, which says VCFv4.2 for everything below 4.3, so a v4.0 file reads back claiming to be v4.2. The repair also rebuilds the header through a constructor that takes no version and re-attaches it only from 4.3, so below 4.3 the codec knows the version and the header does not. The round trip is measured rather than assumed: reading a file and writing it back is not the identity, and a v4.3 file cannot be written back at all.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "VcfReadDump",
+          "golden": "crates/htsjdk-vcf/tests/data/vcf_read.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens artefact of the golden-pending run of htsjdk-rs #98. 102 rows: 24 whole-file reads, 13 headers as the codec hands them back, 20 percent-decoder cases and 3 round trips. The rows that carry the suite are the two line numbers for the same position, the fileformat line the reader substitutes for the file's, and the standard header lines it rewrites."
+        }
+      ]
+    },
+    {
+      "id": "vcf-index-on-the-fly",
+      "status": "oracle-backed",
+      "title": "A VCF and its .idx written in one pass",
+      "harness": "tools/vcf-conformance",
+      "why": "The join between the VCF the writer emits and the .idx it writes beside it, which is what every GATK tool emitting a VCF does and what neither the vcf-file suite nor tribble-index-write can see alone. INDEX_ON_THE_FLY IS ON BY DEFAULT: VariantContextWriterBuilder.DEFAULT_OPTIONS is EnumSet.of(Options.INDEX_ON_THE_FLY), so a caller who asks for nothing gets an index, and one who asks for nothing AND supplies no dictionary gets an exception instead of a file. THE RECORDED POSITION IS THE ONE BEFORE THE RECORD, and it is absolute in the output stream, so THE HEADER IS COUNTED: measured, the first record sits at 242 because that is the header's length, and an index built from a feature list that forgot the header is uniformly off by it. THE SEQUENCE DICTIONARY BECOMES PROPERTIES, NOT A FLAG: setIndexSequenceDictionary writes one DICT:<contig> property per sequence and flags stays ZERO, because SEQUENCE_DICTIONARY_FLAG is only read for version < 3; and those properties come BEFORE the dynamic creator's four statistics, because finalizeIndex copies the creator's own map first. AND THE LAYOUT IS NOT THE CALLER'S CHOICE: the writer always uses a DynamicIndexCreator with FOR_SEEK_TIME, so measured on ordinary files, one record gets a linear index while two thousand records get an interval tree, as does a header-only file, whose feature density is a division of zero by zero. Two refusals are measured and one is not the documented one: indexing to a stream is documented as an IllegalArgumentException and arrives as a NullPointerException, after the VCF itself has already been written.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "VcfIndexOnTheFlyDump",
+          "golden": "crates/htsjdk-vcf/tests/data/vcf_index_on_the_fly.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens artefact of the golden-pending run of htsjdk-rs #101. 26 rows: 7 written VCFs with every record's byte offset, 7 index files, 6 property sets, 4 per-contig records and 2 refusals. Six index files are compared BYTE FOR BYTE across both layouts, three of them interval trees, with the header's path, size, timestamp and MD5 taken from the golden because they are facts about the run rather than decisions of the writer. The VCF rows compare the file's length, the header's length and every record's offset, which is what pins the two halves to each other: an index whose positions are right about a file the port writes differently is wrong twice and passes neither row."
+        }
+      ]
+    },
+    {
+      "id": "bcf2",
+      "title": "BCF2, written and read as VcfFormatConverter does it",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "why": "Picard accepts .bcf wherever it accepts .vcf and htsjdk-rs had no BCF codec, so every VCF tool refused one. htsjdk's BCF is BCF 2.1 and uncompressed, and the bytes it writes are decided by four things that are not in the specification. INFO is in hash order: BCF2Writer.buildInfo iterates the attribute HashMap, so the order of a record's INFO block is the bucket order of every map its attributes were copied through, and putAll into an empty map presizes its table to the entry count, so one key gets a table of two and the same keys come out differently from different maps. A record from a VCF is fullyDecoded first: each value is typed by its header line, looked up as a FORMAT line before an INFO line even for an INFO key, a count the header disagrees with is TribbleException$InvalidHeader, an INFO key named FT is dropped, and an integer list holding a missing element is a NullPointerException because determineIntegerType unboxes every element. GQ is capped at 99 by GQAccessor. And a genotype block nobody decoded is copied into a BCF whose header agrees, which upstream decodes at once when the samples are not sorted, so the dump has the same records under both sample orders. Each case is converted three ways, VCF to BCF, that BCF to VCF and to BCF again, and the inputs are printed with the outputs so the port replays exactly what was measured. The read side is measured on damaged copies of one BCF: a bad magic, versions 3 and 2.2, header lengths of zero and past the end, a truncated record and truncated block sizes, a BGZF-compressed BCF, which is refused as having no magic, and an empty file, with the reader's own wrapping of each message.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "Bcf2Dump",
+          "golden": "crates/htsjdk-vcf/tests/data/bcf2.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens-bcf2 artefact of the golden-pending run of htsjdk-rs #251 (run 39030471324), and identical to a local run under Picard 3.5.0's htsjdk 5.0.0 apart from the run's paths. 80 rows: 20 cases with their VCF texts, 30 outputs of the three conversions, 10 refusals of the writer, 9 damaged BCFs read with the reader's wrapping of each message, and one BCF with MISSING inside its vectors read. The 20 rows of the five missing-value cases (missing-lists, missing-intinfo-all, missing-intinfo-dot, missing-ad, interior) and of interior-missing are from a local run of this dump against the htsjdk 5.0.0 jar (OpenJDK 17, macOS arm64), whose other 60 rows equal the CI rows above byte for byte once its path is replaced by /work; CI re-derives all of them in the pinned container."
+        }
+      ]
+    },
+    {
+      "id": "vcf-genotype-likelihoods",
+      "title": "GL to PL, and the double parser under it",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "why": "A genotype carrying GL and no PL gets its PL computed here and every downstream tool reads the PL, so this is the last thing between a VCF with likelihoods in it and a port that can decode it. Three layers, and each has a decision a port gets wrong by default. Double.parseDouble is not Rust's f64 parser: Java accepts a trailing type suffix, hexadecimal floating point with a mandatory p exponent, leading and trailing whitespace up to and including the space character, and the spelled-out Infinity, while Rust accepts none of those and accepts inf and nan, which Java does not. VCFUtils.parseVcfDouble then catches the failure and retries against a case-insensitive infinity-or-NaN pattern, so inf and -INFINITY and nan parse after all, but only after the plain parse has failed. And GLsToPLs is one line with three decisions: the adjustment is the maximum of the likelihoods so the conversion re-normalises and the best genotype always comes out at zero whatever the input scale; MAX_PL is Integer.MAX_VALUE and the clamp is applied to the double before the rounding; and Math.round is floor of x plus a half, so it rounds half up rather than half away from zero, answers zero for a NaN, and returns a long that is then truncated to int. Reordering any of the three agrees on every ordinary genotype. The parsed doubles travel as raw bits, because a decimal rendering of a parse result hides exactly the disagreements this suite exists to find.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "GenotypeLikelihoodsDump",
+          "golden": "crates/htsjdk-vcf/tests/data/genotype_likelihoods.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "vcf-chromosome-counts",
+      "title": "AC, AF and AN",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "why": "GATK's ChromosomeCounts annotation is two lines that delegate straight to VariantContextUtils.calculateChromosomeCounts, so this is where the three commonest INFO fields in any VCF are decided, and four of its behaviours do not follow from the field names. AC and AF change type with the number of alternate alleles, one alt giving a scalar and two or more a list, so a consumer that fetched AC gets an Integer in one case and an ArrayList in the other even though both render the same way. A genotype whose FT is set contributes nothing and so does a no-call allele, for different reasons, which means AN is not the ploidy times the sample count. AF is not AC over AN: the numerator is the founders count for that allele and the denominator the founders total called count, while the AC reported alongside is the whole cohort's, so a port computing AF from the AC it has just written agrees on every unrelated cohort and disagrees on every pedigree. And the function removes keys as well as adding them, deleting AC and AF at a site with no alternate allele and all three where nobody is called, but only when removeStaleValues is on, which the annotation hard-codes to true. AF travels as raw bits because it is a division and a decimal rendering would hide a divergence in the last place.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "ChromosomeCountsDump",
+          "golden": "crates/htsjdk-vcf/tests/data/chromosome_counts.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "vcf-genotype-type",
+      "title": "The genotype type ladder",
+      "status": "oracle-backed",
+      "harness": "tools/vcf-conformance",
+      "why": "Genotype.determineType decides what every consumer downstream means by het and by called, and three of its answers contradict the javadoc above them. HET is two called alleles that are not equal, so C/G with no reference allele in it is HET, which is why isHetNonRef exists as a separate question and why a port defining HET as one ref and one alt disagrees on every multiallelic site. Equality is Allele.equals, which is bases and the reference flag, so a genotype holding the reference A and a non-reference A is HET while printing as A/A. And ploidy is not two: a haploid call is HOM_REF or HOM_VAR and never HET, a triploid A/A/C is HET, and MIXED is any genotype with at least one call and one no-call whatever its ploidy. VariantContext.isMonomorphicInSamples is measured alongside because it is the guard on GATK's SampleList annotation and it is not every genotype is hom-ref: a site carrying alternate alleles and no genotypes is not monomorphic, since the first disjunct needs no alternate allele and the second needs genotypes. The name order is measured because getGenotypesOrderedByName sorts with Collections.sort, which is String.compareTo, which is UTF-16 code units: uppercase before lowercase, 10 before 2, and a supplementary character BELOW U+FFFF because the first unit of its surrogate pair is 0xD83D, which is the opposite of code-point order and therefore the opposite of what Rust str comparison gives.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "GenotypeTypeDump",
+          "golden": "crates/htsjdk-vcf/tests/data/genotype_type.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "vcf-attribute-type",
+      "status": "oracle-backed",
+      "title": "What a declared Type actually does",
+      "harness": "tools/vcf-conformance",
+      "why": "H.2's last open item, full field-type coverage, and the measurement is that the declared Type converts NOTHING. Every Type in the format stores a String, or a list of Strings when Number is not 1, with the single exception of Flag, which stores a boolean: Integer, Float, Character and String are indistinguishable in a decoded record. The header's Type only tells a caller which accessor to reach for, and the conversion happens there, once per call, with a default the caller supplies. THE MISSING TEST IS A REFERENCE COMPARISON: getAttributeAsInt reads x == VCFConstants.MISSING_VALUE_v4, with ==, on a String, true only when the stored object IS that constant. The codec assigns the constant for a bare key and for KEY=, so those return the default; a value written KEY=. arrives as a substring of the line and reaches Integer.parseInt(\".\") instead. Three spellings of missing, identical in every rendering, two outcomes, and the two are a number and an exception. getAttributeAsDouble DOES NOT HAVE THE TEST AT ALL, so all three spellings throw there, while getAttributeAsDoubleList DOES have it: two accessors over the same conversion that disagree about what missing means. A scalar accessor reaching a list or a flag fails the CAST and not the parse, and the message names the stored class, so a list and a flag produce two different exceptions. And parseVcfDouble is not Double.parseDouble: on failure it retries against an infinity-or-NaN pattern, while Double.parseDouble itself already accepts surrounding whitespace, a trailing f or d, and hex float literals, so 1f, 1d, 0x1p3 and \" 1\" are all numbers to a VCF reader.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "VcfAttributeTypeDump",
+          "golden": "crates/htsjdk-vcf/tests/data/vcf_attribute_type.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens artefact of the golden-pending run of htsjdk-rs #102. 253 rows: 25 stored values with the Java class each reports, 200 accessor results across eight accessors, and 28 parseVcfDouble inputs. The rows that carry the suite are the three spellings of missing, which render identically and answer differently, and the class name inside each ClassCastException, which names the STORED class and so differs between a list and a flag reaching the same accessor."
+        }
+      ]
+    },
+    {
+      "id": "rg-checksum",
+      "title": "Read-group checksum",
+      "status": "oracle-backed",
+      "harness": "tools/rg-checksum-conformance",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "RgChecksumDump",
+          "golden": "crates/htsjdk-bam/tests/data/rg_checksum.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "cigar-clip",
+      "title": "CigarUtil soft clip",
+      "status": "oracle-backed",
+      "harness": "tools/cigar-conformance",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "CigarClipDump",
+          "golden": "crates/htsjdk-bam/tests/data/cigar_clip.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "cigar-clip-3prime",
+      "title": "CigarUtil.softClip3PrimeEndOfRead, which moves the record and not just the cigar",
+      "status": "oracle-backed",
+      "harness": "tools/cigar-conformance",
+      "why": "The one method of CigarUtil that was not here: picard-rs ports it inside MergeBamAlignment's adapter clip, and its copy is the cigar half alone. The other half is the record: on a negative strand the alignment start moves by the reference span the clip removed, a record with nothing aligned left becomes unmapped and loses its coordinates, and NM/MD/UQ are dropped whenever the reference length changed at all, which happens far more often. Ten cigars against both strands and six clip points, so the strand-dependent start and the unmapping are both reached.",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "CigarClip3PrimeDump",
+          "golden": "crates/htsjdk-bam/tests/data/cigar_clip_3prime.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "mateinfo",
+      "title": "SamPairUtil.setMateInfo",
+      "status": "oracle-backed",
+      "harness": "tools/mateinfo-conformance",
+      "compare": {
+        "mode": "keyed"
+      },
+      "cases": [
+        {
+          "dump": "SetMateInfoDump",
+          "golden": "crates/htsjdk-bam/tests/data/set_mate_info.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "format",
+      "title": "FormatUtil number formatting",
+      "status": "oracle-backed",
+      "harness": "tools/metrics-conformance",
+      "why": "41,678 formatted doubles over 41,612 distinct bit patterns, and the corpus the README's 100% rests on. It was the one golden no CI step had ever regenerated (decision 0022); it has since been re-derived in the pinned container on real x86-64 on every push and agrees, so the rate is a property of the oracle rather than of the machine that first wrote the file (decision 0040). Decision 0011 is why that distinction matters: the formatting is locale-dependent, and the container pins en_US where a developer machine pins nothing.",
+      "compare": {
+        "mode": "named"
+      },
+      "cases": [
+        {
+          "dump": "FormatDump",
+          "golden": "crates/htsjdk-metrics/tests/data/format.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "percentile",
+      "title": "Percentile, Median and FastMath.round",
+      "status": "oracle-backed",
+      "harness": "tools/jmath-conformance",
+      "why": "MathUtils.median in GATK goes through commons-math3 Percentile, which is Apache 2.0 and therefore transcribable where the JDK's own math is not (decision 0023). Four things here are not what the median suggests. The estimator interpolates, and its arithmetic is lower + dif * (upper - lower) rather than the mean of the two central values, which is a different double when they are far apart. The default NaN strategy is REMOVED, so a NaN shortens the array instead of ranking to an end, and an array of nothing but NaN answers NaN by way of an empty array. A single value is returned before the NaN strategy runs at all, so one NaN and two NaNs reach the same answer down different paths. And MathUtils.median finishes with FastMath.round, which is (long) floor(x + 0.5): the definition java.lang.Math.round stopped using in Java 7, so the two are one apart on 0.49999999999999994 and a port that reused the Math.round already in this crate would be wrong there. The jar is pinned to 3.5 because GATK's build.gradle declares strictly 3.5; the jmath corpus job downloads 3.6.1 for its FastMath columns, and that disagreement between two pins in this repository is open. Sixteen of its 312 percentile rows are an invalid operation's NaN, produced by the interpolation over infinities; x86-64 sets the sign bit and AArch64 does not, so the test exempts a NaN-sign-only difference off x86-64 and counts it, and asserts zero exemptions on the oracle's own architecture. That is decision 0012 reached by a second route.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "PercentileDump",
+          "golden": "crates/jmath/tests/data/percentile.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "fastmath-exp",
+      "title": "FastMath.exp, FastMath.log and their tables",
+      "status": "oracle-backed",
+      "harness": "tools/jmath-conformance",
+      "why": "FastMath.exp is not java.lang.Math.exp. It is table-driven, pure Java and Apache 2.0, so unlike the HotSpot intrinsic withdrawn in decision 0014 it can be ported, and everything in commons-math3 that needs an exponential goes through it: Gamma, Erf, NormalDistribution, and therefore GATK's MannWhitneyU and every rank-sum annotation. The reference ships 6,175 lines of literal doubles for the four exponential tables and can also regenerate them with FastMathCalc, the choice being a compile-time constant set to the literals; the port was written on the computing branch and the oracle was asked whether the two branches agree. They do not: 577 of the 5,050 entries differ, all of them in the integer table, which is the only one built through splitReciprocal. That is decision 0024, and it means the port must carry the literals, since the literals are the branch that runs upstream. The golden carries both columns, read out of the same JVM, so the disagreement stays measured; 160 of the recomputed entries are an invalid operation's NaN, whose sign is the FPU's, which is decision 0012 arriving by a third route. The function itself is measured on the boundaries its own branches name: below -746 it underflows to zero, below -709 and at -709 it recurses on a shifted argument and divides by a magic constant so a subnormal result keeps its precision, and above 709 it overflows. The logarithm is here for the same reason and with the same two columns: eleven of the call sites in Gamma, Erf and NormalDistribution reach FastMath.log rather than Math.log, and the two differ in the last bit because only the JDK one is correctly rounded. Its table, LN_MANT, does agree with its recomputation, which places the disagreement of decision 0024 specifically on the reciprocal path rather than on FastMathCalc in general.",
+      "compare": {
+        "mode": "lines",
+        "canonicalise_nan": true,
+        "why": "The 160 entries of the two RECOMPUTED tables that come out NaN carry whichever sign produced them, and that is not reproducible. `inf / inf` gives x86's negative default quiet NaN when the FPU computes it and Java's positive canonical NaN when the JIT folds it, on the same architecture and in the same container: one CI runner produced each, and the second one failed against a golden the first had written. The golden is not regenerated, because it is a faithful record of what the oracle held; the comparison stops asserting a bit no port could reproduce. Only NaN patterns are collapsed, so every finite value still travels bit for bit."
+      },
+      "cases": [
+        {
+          "dump": "FastMathTablesDump",
+          "golden": "crates/jmath/tests/data/fastmath_exp.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "gamma-erf-normal",
+      "title": "Gamma, Erf and the normal distribution",
+      "status": "oracle-backed",
+      "harness": "tools/jmath-conformance",
+      "why": "Erf is the whole of NormalDistribution.cumulativeProbability, which is the whole of the normal approximation in GATK's MannWhitneyU, which is what every rank-sum annotation reports, so these three files decide the last digit of MQRankSum. Four of their decisions are not what the names suggest. erf is not a polynomial approximation but an incomplete gamma function evaluated by series or continued fraction, stopped by a relative tolerance of 1e-15 or by ten thousand iterations, so where the iteration stops is part of the result. regularizedGammaP delegates to regularizedGammaQ when x is at least a plus one and Q delegates back to P below that, so the pair is one function with a switch in the middle and the two sides are computed by different algorithms. erf and erfInv are inverses in mathematics and unrelated in code, one being a gamma integral and the other a rational approximation, so a round trip does not return its input, and MannWhitneyU makes exactly that round trip. And both erf and cumulativeProbability shortcut beyond forty, returning exactly zero, one or minus one without computing anything, so each is discontinuous at a value the author chose.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "GammaErfNormalDump",
+          "golden": "crates/jmath/tests/data/gamma_erf_normal.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner. 1,226 answers, 34 of them refusals, and the golden corrected the port on one: inverseCumulativeProbability guards with p < 0 || p > 1, both of which are false for NaN, so a NaN probability is not out of range to the reference and flows through to come back as NaN. The port had used a range check, which refuses it. Three rows are an invalid operation's NaN whose sign is the FPU's, exempted off x86-64 and counted, which is decision 0012."
+        }
+      ]
+    },
+    {
+      "id": "saddle-point",
+      "title": "The saddle-point expansion and the hypergeometric log probability",
+      "status": "oracle-backed",
+      "harness": "tools/jmath-conformance",
+      "why": "GATK's FisherExactTest builds a HypergeometricDistribution and asks it for the log probability of every point of the support, so this is the arithmetic under FS, the Fisher-strand annotation. getStirlingError has three algorithms: below fifteen and on a half-integer it reads a table of literals, below fifteen and off a half-integer it goes through logGamma, and at fifteen and above it is a five-term asymptotic series, with the boundaries as exact comparisons on a double. The table's last entry is dead code, because the guard is z below fifteen and fifteen itself takes the series; the two disagree in the thirteenth digit, which is the size of the discontinuity the table exists to avoid. getDeviancePart iterates until an addition stops moving the double, so it terminates on the rounding rather than on a tolerance. And logBinomialProbability has four branches at the ends of its range, chosen by comparing p or q against a tenth, of which only the middle one uses the Stirling error.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "SaddlePointDump",
+          "golden": "crates/jmath/tests/data/saddle_point.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner. 466 answers across the four functions, no corrections, and two rows are an invalid operation's NaN whose sign is the FPU's, exempted off x86-64 under decision 0012."
+        }
+      ]
+    },
+    {
+      "id": "binomial-inverse",
+      "status": "oracle-backed",
+      "title": "The binomial quantile a noise floor is read off",
+      "harness": "tools/jmath-conformance",
+      "why": "BinomialDistribution.inverseCumulativeProbability, which GATK reaches through PowerCalculationUtils.calculateMinCountForSignal. It is not a formula but a bracket narrowed by a one-sided Chebyshev inequality and then bisected, so where the bracket starts is part of the answer. THE ANSWER IS THE SMALLEST x WITH cdf(x) >= p and the bisection returns upper rather than lower. THE LOWER BOUND IS DECREMENTED BEFORE THE SEARCH, which is what makes the invariant true at the start. THE CHEBYSHEV NARROWING USES ceil AND THEN SUBTRACTS ONE on both ends, so the bracket is asymmetric. IT IS SKIPPED ENTIRELY when the variance is zero, which for a binomial means a probability of exactly zero or one. p = 0 RETURNS THE SUPPORT'S LOWER BOUND AND p = 1 ITS UPPER, before any search. AND A p OUTSIDE THE UNIT INTERVAL IS AN OutOfRangeException. The cumulative probabilities the search bisects over are dumped beside the answers, so a port that disagrees on the CDF can be told apart from one whose search is wrong.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "BinomialInverseDump",
+          "golden": "crates/jmath/tests/data/binomial_inverse.txt.gz",
+          "why": "1243 rows, no files: eight trial counts from zero to 317, ten probabilities including both degenerate ends, and nine quantiles including the 0.99 GATK's noise model uses. Each answer is printed beside the cumulative probabilities the search bisects over and the mean and variance that decide whether the Chebyshev narrowing runs at all, so a port that disagrees on the CDF can be told apart from one whose search is wrong. Two rows are refusals and one is the NaN quantile, which answers the number of trials rather than throwing. From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 32371170107, and byte for byte what this laptop produced."
+        }
+      ]
+    },
+    {
+      "id": "variant-comparator",
+      "status": "oracle-backed",
+      "title": "VariantContextComparator: contig order, then start",
+      "harness": "tools/vcf-conformance",
+      "why": "H.2, and one of the two things gatk-rs's MultiVariantDataSource needs: the multi-input walkers gatk-rs G1.6 handed over cannot be ported until this and VCFUtils.smartMergeHeaders exist. Three behaviours are the reason for the case list. The two constructors refuse different things and word them differently: from a contig list the index is the position so only a repeated name can go wrong, while from header lines the index is carried by the line, so a repeated INDEX is a second, separately-worded error that a contig list cannot express at all \u2014 and the empty case is refused by both with different sentences, which the port got wrong until this dump said so. An unknown contig throws NullPointerException, and htsjdk's own comment says it does so happily, meaning a caller sorting a variant outside the dictionary gets an exception rather than an arbitrary order. And compare returns a subtraction rather than a normalised sign, so the magnitude is observable and the dump records the number: a comparator built from lines with sparse indexes returns the difference of those indexes, not of their positions in the collection.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "VariantComparatorDump",
+          "golden": "crates/htsjdk-vcf/tests/data/variant_comparator.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the golden-pending artefact of the run that added this suite. 67 rows, no corrections: 10 constructor cases with 5 refusals across 4 distinct messages, 53 comparisons of which 13 are refused for an unknown contig, and 4 compatibility checks. It corrected the port before it ever compared a number: the two constructors word the empty case differently and this port returned the contig-list sentence for both."
+        }
+      ]
+    },
+    {
+      "id": "smart-merge-headers",
+      "status": "oracle-backed",
+      "title": "VCFUtils.smartMergeHeaders: what survives, and in what order",
+      "harness": "tools/vcf-conformance",
+      "why": "H.2, and the second of the two things gatk-rs's MultiVariantDataSource needs: with this and VariantContextComparator the multi-input walkers gatk-rs G1.6 handed over become portable. Eighty lines of Java, and most of what matters in them is not the merge, which is why the suite exists. THE OUTPUT ALWAYS CARRIES A fileformat LINE NO SOURCE WROTE: getMetaDataInSortedOrder prepends one before the sorted metadata, so a merge of two headers holding one INFO line each returns two lines rather than one, and the extra one is VCFv4.2 unless the header's version FIELD is 4.3 or later \u2014 a field set at parse time, not a fileformat line among the metadata, so a header assembled in memory never reaches the version policy however its lines are labelled. THE TWO PROMOTION ARMS ARE BOTH NO-OPS: the Java says promote key to Float in each and neither does it, because the put writes back what the map already holds, so an Integer seen first stays Integer and a Float seen first stays Float. The one branch that does change the map is setNumberToUnbounded, which mutates the stored line in place. And the input order is each source's SORTED order, not its file order, which is what the method's own comment says the ordering exists to protect for contig lines.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "SmartMergeDump",
+          "golden": "crates/htsjdk-vcf/tests/data/smart_merge_headers.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the golden-pending artefact of the run that added this suite. 16 rows, no corrections \u2014 to the golden. It corrected the port three times before a single row was compared: the prepended fileformat line, the version being a field rather than a line, and both promotion arms being no-ops. The two dictionaries-* merges and the six index and sorted rows of the three contig merges (25 rows in all) are from a local run of this dump against the htsjdk 5.0.0 jars (OpenJDK 17, macOS arm64), whose other 17 rows equal the CI rows byte for byte; CI re-derives all of them in the pinned container."
+        }
+      ]
+    },
+    {
+      "id": "tribble-index",
+      "status": "oracle-backed",
+      "title": "The .idx file, and the blocks a query resolves to",
+      "harness": "tools/tribble-conformance",
+      "why": "H.2's last named consumer, and the item gatk-rs G1.3 named when it closed: the Tribble index is what turns a Feature file into a random-access source rather than a linear read. The dump was written before the port on purpose, and it earned that order three times over. The index type identifiers cannot be read reliably out of the source at all, because LinearIndex.INDEX_TYPE reads a field of the IndexType enum whose own constructor is handed LinearIndex.INDEX_TYPE; measured here, they are 1 for linear and 2 for interval tree, under the magic number 1480870228, which is TIDX. The bin width is PER CONTIG rather than a constant \u2014 16000 for one contig and 8000 for another in the same file \u2014 so a port that took a constant would be wrong without ever failing. And the raw bytes are NOT STABLE ACROSS RUNS: the header carries indexedFileTS, the source file's modification time, so a golden built on them would fail intermittently or, worse, be repaired by regenerating it. That was measured by running the dump twice and diffing rather than reasoned about, and the eight bytes are zeroed with their offset reported so the rest of the layout stays under test. The query rows pin three things the port would otherwise guess: the longest feature is subtracted from the start so a query reaches features that begin before the interval, the answer is always one merged block or none because linear blocks are adjacent by definition, and an unknown contig THROWS rather than returning an empty list.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "TribbleIndexDump",
+          "golden": "crates/htsjdk-tribble/tests/data/tribble_index.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner. 29 rows, and now BOTH index layouts: the linear one, whose N blocks are rebuilt from N+1 positions with the sizes derived, and the interval-tree one, whose sizes are stored and whose coordinates are 1-based where the BED was 0-based. Reading either with the other's assumptions produces plausible nonsense rather than an error, which is why the two are compared separately. The .idx bytes carry a masked timestamp because indexedFileTS was measured to change on every run."
+        }
+      ]
+    },
+    {
+      "id": "tribble-index-write",
+      "status": "oracle-backed",
+      "title": "Building a .idx, and the decisions that shape it",
+      "harness": "tools/tribble-conformance",
+      "why": "The read side of the Tribble index landed in htsjdk-rs #83; this is the write side, which GATK runs beside every VCF it emits. Reading is a layout and writing is a set of decisions the layout only records the outcome of, and four of those decisions are invisible in the file. THE BIN WIDTH IS NOT THE ONE THE CREATOR WAS GIVEN: LinearIndex.optimize doubles it PER CONTIG, merging blocks pairwise, until the most dense block is estimated to hold more than MAX_FEATURES_PER_BIN features, or one block is left, or the width goes bad. That is the cause of the outcome the read suite measured, 16000 for one contig and 8000 for another in one file, and the loop keeps the LAST width still under the threshold rather than the first one over it. THE DENSITY IS ESTIMATED, NEVER COUNTED: the score is the largest block's size in BYTES over the mean bytes per feature, never compared to the feature count the same object carries, so two files with the same feature counts and different line lengths optimize differently. THE DYNAMIC CREATOR PICKS THE TYPE FROM THE DATA, and measured here the choice flips BOTH WAYS on the same two files: sparse data gets a linear index under FOR_SEEK_TIME and an interval tree under FOR_SIZE, and dense data gets the opposite, with nothing on a command line to say which a run produced. AND THE STATISTICS IN THE HEADER ARE NOT THE FEATURE LENGTHS: stats.push(longestFeatureLength) pushes the running MAXIMUM, so on features of lengths 10, 10, 600, 10, 10 the FEATURE_LENGTH_MEAN written into the bytes is 364.0, the mean of 10, 10, 600, 600, 600. A port computing the honest mean writes a different file. Both layouts are written, and the interval-tree one is the harder half: its per-contig record is tree.getIntervals(), a PRE-ORDER walk of a red-black tree rather than a sorted list, so the byte order is the order the rotations left the nodes in and the insert comparator sending EQUAL STARTS LEFT is part of the file. Two refusals are measured with their messages, and one of them states the OPPOSITE of the condition it guards: an empty file throws 'finalFilePosition != 0, -> 0' from a check that fires when it IS zero.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "TribbleIndexWriteDump",
+          "golden": "crates/htsjdk-tribble/tests/data/tribble_index_write.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens artefact of the golden-pending run of htsjdk-rs #99. 33 rows: 10 built indexes, 10 property sets, 10 per-contig records and 3 refusals. ALL THIRTEEN cases are compared, ten of them BYTE FOR BYTE across both layouts and three by the refusal they produce, with the header's path, size, timestamp and MD5 taken from the golden because they are facts about the run rather than decisions of the creator; everything else, the properties and every contig record, the port produces. Three of the byte comparisons are interval-tree indexes, whose per-contig record is written in the PRE-ORDER of a red-black tree rather than sorted, so agreeing on those bytes means agreeing on every rotation the insert performed."
+        }
+      ]
+    },
+    {
+      "id": "cram-varint",
+      "status": "oracle-backed",
+      "title": "ITF8 and LTF8, the integers CRAM is measured in",
+      "harness": "tools/cram-conformance",
+      "why": "The floor of H.3. A container header is a run of ITF8s, a slice header is a run of ITF8s, and a compression header's encoding parameters are ITF8s inside a byte array, so nothing above them can be checked until they are. Two properties are not in the specification. THE FIVE-BYTE ITF8 STORES FOUR BITS TWICE: the writer puts (value >> 4) & 0xFF in byte four and value & 0xFF in byte five, and the reader takes byte four whole while masking byte five to its low nibble, so f000000112 and f0000001f2 both read 18 and a stream whose two copies disagree resolves silently to byte four's. A port that reads the fifth byte whole answers differently on exactly those streams. AND A TRUNCATED STREAM IS A NUMBER, NOT A REFUSAL: InputStream.read() returns -1 at end of stream and nothing checks it after the first byte, so the two-byte form 80 reads -1 and the five-byte form f000 reads -1. Only a stream empty at the FIRST byte throws, and it throws RuntimeEOFException with a null message. So a truncated CRAM does not fail here, it produces a number. Reproducing the refusal a port would naturally add would be the divergence. Negative ints also round-trip through the five-byte form, so \"unsigned\" in the method name is a misnomer the type does not carry.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "CramVarintDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_varint.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens artefact of the golden-pending run of htsjdk-rs #103. 63 rows: 25 ITF8 round trips with their bytes and the bit count the writer returns, 23 LTF8 round trips, and 15 hand-made streams the writer would never produce. The last group is what the suite exists for: two streams differing in one byte that read the same, and truncations that read -1 rather than failing."
+        }
+      ]
+    },
+    {
+      "id": "cram-bit-stream",
+      "status": "oracle-backed",
+      "title": "The bit stream the core codecs are written on",
+      "harness": "tools/cram-conformance",
+      "why": "The floor under the encodings, the way ITF8 is the floor under the frames: three of the codecs the encoding map names are written on a BIT stream rather than a byte one. BITS GO IN MOST SIGNIFICANT FIRST, left-aligned into a one-byte buffer held back until it fills, so a one-bit 1 is 0x80 rather than 0x01. FLUSH PADS THE PARTIAL BYTE WITH ZEROS ON THE RIGHT and nothing records how many bits were real, so a stream of one true bit and a stream of 0x80 in eight bits are the same byte and only the count of values a reader expects says where the stream ends. A MULTI-BYTE WRITE SPLITS AT THE TOP, writing whole bytes from the most significant end while eight bits remain and the remainder last, so the leftover bits of a twelve-bit write are the LOW four. A VALUE WIDER THAN ITS DECLARED WIDTH IS MASKED, not refused. THE BOUNDS ARE CHECKED WITH THREE DIFFERENT WORDINGS, one per overload, AND ONE CASE IS NOT CHECKED AT ALL: write(byte, 0) against a non-empty buffer indexes a mask table of eight entries with 8, so writing nothing is a no-op or an exception depending on what came before it. AND END OF STREAM IS AN EXCEPTION RATHER THAN A ZERO, with no way to ask the stream how many bits are left.",
+      "compare": {
+        "mode": "lines"
+      },
+      "expect_rows": 54,
+      "expect_contains": [
+        "write\tone-value-1-bits\tbyte 0x01 in 1 bits\t80\t1",
+        "write\tone-value-8-bits\tbyte 0x01 in 8 bits\t01\t0",
+        "write\ta-byte-too-wide-for-its-width\tbyte 0xFF in 3 bits\te0\t3",
+        "write\tstraddle-1-and-8\tbyte 0x01 in 1 then 0xFF in 8\tff80\t1",
+        "write\tlong-12-bits\tlong 0xABC in 12 bits\tabc0\t4",
+        "write\tnothing\tnothing\t-\t0",
+        "read\tread-the-padding\t80\treadBits 1,7\ttrue,0",
+        "read\tread-long-across\tabcd\treadLongBits 5,11\t21,973",
+        "err\tread-past-the-end\tab readBits 8,1\tRuntimeEOFException\tEnd of stream.",
+        "err\tlong-65-bits\tlong 0x1 in 65 bits\tRuntimeIOException\tExpecting 1 to 64 bits, got: value=1, nofBits=65",
+        "err\tread-long-65-bits\tab readLongBits 65\tRuntimeException\tMore then 64 bits are requested in one read from bit stream.",
+        "err\tzero-bits-into-a-partial-buffer\tbyte 0x0A in 4 bits then byte 0x01 in 0 bits\tArrayIndexOutOfBoundsException\tIndex 8 out of bounds for length 8"
+      ],
+      "cases": [
+        {
+          "dump": "CramBitStreamDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_bit_stream.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 31157039723. 54 rows, byte for byte what an Apple Silicon laptop produced for the same dump, which says the bit stream carries no floating point and no platform in it. The port matched every row on its first run."
+        }
+      ]
+    },
+    {
+      "id": "cram-core-codecs",
+      "status": "oracle-backed",
+      "title": "Beta, Gamma and Subexponential, the three codecs on the bit stream",
+      "harness": "tools/cram-conformance",
+      "why": "The three codecs the encoding map can name that write on the bit stream rather than on an external byte block. The dump drives each through the slice-blocks streams the reader and writer really use and takes the RAW CORE BLOCK back out, so what it records is what would land in a file. EVERY CODEC CARRIES AN OFFSET, added before storage and subtracted after, which is how a range starting below zero is stored in bits that cannot hold a sign. BETA IS THE ONLY ONE OF THE THREE WITH AN UPPER BOUND, refusing what does not fit with two messages naming the value, the offset and the limit. GAMMA AND SUBEXPONENTIAL COMPUTE A BIT LENGTH WITH A FLOATING-POINT LOG, 1 + (int)(Math.log(v) / Math.log(2)), so the bytes written depend on a double division landing on the right side of an integer at every power of two; the corpus walks every one of them up to 2^31 - 1. GAMMA REFUSES ZERO AND BELOW because its length prefix cannot encode a value with no bits. SUBEXPONENTIAL HAS TWO REGIMES SPLIT AT 2^k, and above the split the top bit is implied by the unary prefix rather than written. AND TWO OF THE FOUR MESSAGES CARRY A QUIRK: a double space in Gamma's, and 'less then' in Subexponential's.",
+      "compare": {
+        "mode": "lines"
+      },
+      "expect_rows": 105,
+      "expect_contains": [
+        "beta\t0\t4\t15\tf0\t15",
+        "beta\t10\t4\t-10\t00\t-10",
+        "beta\t0\t32\t2147483647\t7fffffff\t2147483647",
+        "gamma\t0\t1\t80\t1",
+        "gamma\t0\t4\t20\t4",
+        "gamma\t0\t2147483647\t00000003fffffff8\t2147483647",
+        "subexp\t0\t2\t3\t60\t3",
+        "subexp\t0\t2\t4\t80\t4",
+        "seq\tbeta\toffset=0 bits=3\t1,2,3,4\t29c0\t1,2,3,4",
+        "err\tbeta\toffset=0 bits=4\t16\tIllegalArgumentException\tValue 16 plus offset 0 is greater than or equal to limit 16",
+        "err\tgamma\toffset=0\t0\tIllegalArgumentException\tGamma codec handles only positive values.  Value 0 + Offset 0 <= 0",
+        "err\tsubexp\toffset=0 k=2\t-1\tIllegalArgumentException\tValue is less then offset: -1"
+      ],
+      "cases": [
+        {
+          "dump": "CramCoreCodecDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_core_codecs.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 31129701108. 105 rows. The bit lengths come from a floating-point log, which is the one thing here that could have differed between an x86-64 runner and an Apple Silicon laptop; it did not, at any power of two up to 2^31 - 1. The port matched every row on its first run."
+        }
+      ]
+    },
+    {
+      "id": "cram-huffman",
+      "status": "oracle-backed",
+      "title": "Canonical Huffman, the fourth codec on the bit stream",
+      "harness": "tools/cram-conformance",
+      "why": "A CRAM file carries no Huffman tree. It carries an alphabet and one code word length per symbol, and both writer and reader rebuild the same code words from that pair alone, so what the suite pins is THE REBUILDING and not the tree that chose the lengths (htsjdk has a class for that and nothing in the library calls it). Symbols are grouped by length, sorted inside each group, and handed consecutive integers shifted left whenever the length grows, so THE ALPHABET'S ORDER IN THE FILE DOES NOT MATTER. BYTE SYMBOLS SORT SIGNED, the grouping being a TreeSet, so 0x80 takes the first code word and not the last. A ONE-SYMBOL ALPHABET HAS LENGTH ZERO and therefore writes no bits at all, leaving an empty core block from which the number of symbols written cannot be recovered. THE OVERFLOW CHECK COUNTS SET BITS RATHER THAN WIDTH, so three symbols at one bit are accepted and the third given code word 2, while four are refused. AND AN UNMATCHED CODE WORD RUNS OFF THE END OF A TABLE SIZED TO THE LARGEST CODE WORD, so a truncated or foreign stream is an ArrayIndexOutOfBoundsException and the codec's own 'unable to map' message is reachable only with an empty alphabet.",
+      "compare": {
+        "mode": "lines"
+      },
+      "expect_rows": 57,
+      "expect_contains": [
+        "canon\t1,2,3,4\t2,2,2,2\t1:0/2,2:1/2,3:2/2,4:3/2",
+        "canon\t4,3,2,1\t2,2,2,2\t1:0/2,2:1/2,3:2/2,4:3/2",
+        "canon\t1,2,3\t1,1,1\t1:0/1,2:1/1,3:2/1",
+        "canon\t42\t0\t42:0/0",
+        "canon\tbytes:65,-128,127,0\t2,2,2,2\t-128:0/2,0:1/2,65:2/2,127:3/2",
+        "canonerr\t1,2,3,4\t1,1,1,1\tIllegalArgumentException\tBit length (2) for symbol (4) out of range",
+        "ser\tint\t42\t0\t012a0100\t012a0100",
+        "ser\tbyte\t-128,127\t1,1\t02807f020101\t02807f020101",
+        "round\tint\t42\t0\t42,42,42\t-\t42,42,42",
+        "round\tbyte\t65,-128,127,0\t2,2,2,2\t-128,0,127,65\t1e\t-128,0,127,65",
+        "cross\t1,2,3,4\t2,2,2,2\t4\t1,2,3\t2,2,2\tArrayIndexOutOfBoundsException: Index 3 out of bounds for length 3",
+        "cross\t1,2\t1,1\t1\t-\t-\tRuntimeException: Unable to map huffman code from input stream to a valid symbol",
+        "err\tread-empty\t1,2,3,4\t2,2,2,2\t-\tRuntimeEOFException\tEnd of stream."
+      ],
+      "cases": [
+        {
+          "dump": "CramHuffmanDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_huffman.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 31129701108. 57 rows, byte for byte what an Apple Silicon laptop produced. The port matched every row on its first run, having been built from the measurement rather than from the source."
+        }
+      ]
+    },
+    {
+      "id": "cram-external-codecs",
+      "status": "oracle-backed",
+      "title": "The codecs written on external blocks, and the two built out of them",
+      "harness": "tools/cram-conformance",
+      "why": "Six of the encoding map's identifiers put their data in a block of its own, named by a content id, and two more are built out of the first six. A block is bytes rather than bits, so what these codecs carry instead of alignment is a set of decisions about where one value ends and the next begins. EACH CODEC NAMES A BLOCK AND TWO CODECS CAN NAME THE SAME ONE, which is what lets a ByteArrayLen put its lengths and its bytes in one block, interleaved; the corpus has that arrangement and the separate-block one side by side. EXTERNAL BYTE CANNOT SEE THE END OF ITS BLOCK: it returns (byte) stream.read(), which past the end is -1, and a byte of 0xFF that is really there reads back as -1 too. BYTE ARRAY STOP TRUSTS THE DATA, so an array holding the stop byte is written whole and read back SPLIT with nothing reporting it, and a block that ends before a stop byte does is not an error either. AND BYTE ARRAY LEN CANNOT WRAP BYTE ARRAY STOP FOR READING though the format lets it: the length is read, then the stop codec's read(length) throws 'Not implemented.' Every refusal row carries the block it was read from, so no test can rebuild an input from a label.",
+      "compare": {
+        "mode": "lines"
+      },
+      "expect_rows": 48,
+      "expect_contains": [
+        "ext\tint\t1\t0,1,127\t1=00017f\t0,1,127",
+        "ext\tint\t1\t-1,-2,-2147483648\t1=fffffffffffffffffffef800000000\t-1,-2,-2147483648",
+        "ext\tlong\t1\t-1,-9223372036854775808\t1=ffffffffffffffffffff8000000000000000\t-1,-9223372036854775808",
+        "ext\tbyte\t1\t-128,-1\t1=80ff\t-128,-1",
+        "stop\t0\t1\t010002\t1=01000200\t01",
+        "stop\t9\t1\t410942,43\t1=410942094309\t41,42",
+        "len\text-int:1\text-bytes:1\t010203,0405\t1=03010203020405\t010203,0405",
+        "len\thuffman:2,3\text-bytes:1\t0102,030405\tcore=40;1=0102030405\t0102,030405",
+        "ser\tlen\text-int:1 ext-bytes:2\t010101010102\t010101010102",
+        "err\tlen-read\text-int:1 stop:0/2\tRuntimeException\tNot implemented.",
+        "err\tbyte-past-end\tblock=41\t-\t-1",
+        "err\tstop-past-end\tblock=4142 stop=0\t-\t4142 then .",
+        "err\tbytes-unknown-length\tblock=0102\tRuntimeException\tCannot read byte array of unknown length."
+      ],
+      "cases": [
+        {
+          "dump": "CramExternalCodecDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_external_codecs.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 31129701108. 48 rows, byte for byte what an Apple Silicon laptop produced, including the row recording which compressor the default compression header picks for each external block. Regenerated under htsjdk 5.0.0 from run 39729700778 of htsjdk-rs #271."
+        }
+      ]
+    },
+    {
+      "id": "cram-golomb",
+      "status": "oracle-backed",
+      "title": "Golomb, Golomb-Rice and Golomb-Long, the three the specification is removing",
+      "harness": "tools/cram-conformance",
+      "why": "Experimental in the reference, and reachable all the same: the encoding factory dispatches to them by identifier, so a file that names one has to be read and a port that skips them cannot claim to read every legal file. htsjdk logs a warning when one is built and guards them no further. GOLOMB DOES NOT ROUND-TRIP A VALUE WHOSE OFFSET SUM IS NEGATIVE and does not say so: with offset 0 and m 4, -1 is written as 60 and read back as 3, because the quotient is written by counting up to it and a negative one writes nothing at all. GOLOMB-RICE'S PARAMETER IS NOT m: the encoding calls it m and hands it to the codec as log2m, so an encoding built with 8 divides by 256 and 255 costs a byte and a half where 256 costs two. GOLOMB REFUSES m BELOW 2 AND GOLOMB-RICE TAKES IT WITHOUT A WORD, so the same mistake is an exception in one and a different encoding in the other. THE TWO REFUSALS OF read(length) ARE WORDED DIFFERENTLY, 'Multi-value read method not defined.' against 'Not implemented.' And every value in the corpus is small next to its m, because the quotient is unary: one long of 2^32 with m of 10 writes four hundred million ones, a row measured once at a hundred megabytes and removed.",
+      "compare": {
+        "mode": "lines"
+      },
+      "expect_rows": 112,
+      "expect_contains": [
+        "golomb\t0\t2\t0\t00\t0",
+        "golomb\t0\t3\t2\t60\t2",
+        "golomb\t0\t4\t-1\t60\t3",
+        "golomb\t0\t4\t-4\t00\t0",
+        "golomb\t5\t4\t-5\t00\t-5",
+        "rice\t0\t8\t255\t7f80\t255",
+        "rice\t0\t8\t256\t8000\t256",
+        "rice\t0\t0\t8\tff00\t8",
+        "long\t0\t10\t100\tffc0\t100",
+        "seq\tgolomb\toffset=0 m=4\t0,1,2,3\t0530\t0,1,2,3",
+        "seq\trice\toffset=0 log2m=2\t0,1,2,3\t0530\t0,1,2,3",
+        "err\tgolomb\toffset=0 m=1\t0\tIllegalArgumentException\tM parameter must be at least 2.",
+        "err\trice\tread-length\t4\tRuntimeException\tNot implemented.",
+        "err\tgolomb\tread-length\t4\tRuntimeException\tMulti-value read method not defined."
+      ],
+      "cases": [
+        {
+          "dump": "CramGolombDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_golomb.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 31129701108. 112 rows, byte for byte what an Apple Silicon laptop produced. The remainder widths come from a floating-point log and the comparisons from Math.pow, so this suite could have differed between the two machines; it did not."
+        }
+      ]
+    },
+    {
+      "id": "cram-encoding-factory",
+      "status": "oracle-backed",
+      "title": "EncodingFactory: which encoding a type and an identifier resolve to",
+      "harness": "tools/cram-conformance",
+      "why": "The last thing between a file's bytes and the codecs: a compression header names an encoding per data series, by identifier and parameters, and this turns that pair into something that can read. Forty lines of Java, and one missing keyword in them. THE SWITCH FALLS THROUGH: only the BYTE arm ends in a break, so an INT that matches nothing falls into the LONG arm and then into the BYTE_ARRAY arm, and a LONG that matches nothing falls into BYTE_ARRAY. An INT data series named with BYTE_ARRAY_LEN therefore gets a ByteArrayLenEncoding rather than the refusal the method's last line promises, and BYTE never falls through at all. THE PARAMETERS ARE NOT CHECKED AGAINST THE TYPE, so the same bytes mean a content id in one arm and the head of a Huffman alphabet in another. NULL IS AN IDENTIFIER LIKE ANY OTHER and matches nothing anywhere, so all four types refuse it, with a message naming both halves of what was asked for. The suite is exhaustive by construction: four types by ten identifiers, every cell recorded as the class it produced or the refusal it raised.",
+      "compare": {
+        "mode": "lines"
+      },
+      "expect_rows": 49,
+      "expect_contains": [
+        "make\tINT\tBYTE_ARRAY_LEN\t010101010102\tByteArrayLenEncoding\tLenEncoding: Content ID: 1 ByteEncoding: Content ID: 2",
+        "make\tINT\tBYTE_ARRAY_STOP\t0001\tByteArrayStopEncoding\tContent ID: 1 StopByte: 0",
+        "make\tLONG\tBYTE_ARRAY_LEN\t010101010102\tByteArrayLenEncoding\tLenEncoding: Content ID: 1 ByteEncoding: Content ID: 2",
+        "err\tBYTE\tBYTE_ARRAY_LEN\t010101010102\tIllegalArgumentException\tEncoding not found: value type=BYTE, encoding id=BYTE_ARRAY_LEN",
+        "err\tBYTE\tBYTE_ARRAY_STOP\t0001\tIllegalArgumentException\tEncoding not found: value type=BYTE, encoding id=BYTE_ARRAY_STOP",
+        "make\tINT\tGOLOMB\t0004\tGolombIntegerEncoding\tOffset: 0 m: 4",
+        "make\tLONG\tGOLOMB\t0004\tGolombLongEncoding\tOffset: 0 m: 4",
+        "err\tLONG\tHUFFMAN\t012a0100\tIllegalArgumentException\tEncoding not found: value type=LONG, encoding id=HUFFMAN",
+        "err\tBYTE\tNULL\t-\tIllegalArgumentException\tEncoding not found: value type=BYTE, encoding id=NULL",
+        "make\tINT\tHUFFMAN\t0301020303010202\tCanonicalHuffmanIntegerEncoding\tSymbols: 1;2;3 BitLengths 1;2;2",
+        "make\tBYTE\tHUFFMAN\t024143020101\tCanonicalHuffmanByteEncoding\tSymbols: 65;67 BitLengths 1;1",
+        "make\tBYTE_ARRAY\tBYTE_ARRAY_LEN\t0304012a010005020002\tByteArrayLenEncoding\tLenEncoding: Symbols: 42 BitLengths 0 ByteEncoding: Content ID: 2 StopByte: 0"
+      ],
+      "cases": [
+        {
+          "dump": "CramEncodingFactoryDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_encoding_factory.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 31129701108. 49 rows, byte for byte what an Apple Silicon laptop produced. The grid is exhaustive, so a new encoding identifier or data series type upstream fails this suite on its row count before anything else notices."
+        }
+      ]
+    },
+    {
+      "id": "cram-compression-header",
+      "status": "oracle-backed",
+      "title": "The compression header as a whole, and the checksum version 3 carries",
+      "harness": "tools/cram-conformance",
+      "why": "Three length-prefixed maps inside one raw block, each already covered by a suite of its own. This is the join, and the last structure between a container's bytes and the codecs that read its slices. A HEADER READ AND WRITTEN AGAIN IS BYTE-IDENTICAL in all six measured cases, which is the property a byte-identical port needs and the one place a dropped field shows without being looked for. THE VERSION CHANGES THE BLOCK AND NOTHING INSIDE IT: a 3.0 block carries a four-byte CRC-32 that a 2.1 block does not, so the same header is 178 bytes in one and 174 in the other, identical up to those four. The checksum covers the block header and the content together, is written little-endian, and sits OUTSIDE the compressed size. THE BLOCK IS ALWAYS RAW whatever the version, and its content type is checked before anything is parsed, with the refusal naming what was found. TWO OF THE FIVE PRESERVATION KEYS ARE REQUIRED and one message covers a missing SM and a missing TD alike, fired only after the whole map has been read; an unknown key is fatal and carries the two characters that were not recognised.",
+      "compare": {
+        "mode": "lines"
+      },
+      "expect_rows": 19,
+      "expect_contains": [
+        "back\t2.1\ttrue\ttrue\ttrue\tOQZ;XAZ\tsame\t-",
+        "back\t3.0\ttrue\ttrue\ttrue\tOQZ;XAZ\tsame\t-",
+        "back\t3.0\tfalse\tfalse\tfalse\tOQZ;XAZ\tsame\t-",
+        "section\tcontent-type\tCOMPRESSION_HEADER",
+        "section\tcompression\tRAW",
+        "err\twrong-block-type\tMAPPED_SLICE_HEADER\tRuntimeIOException\tCompression header block expected, found: MAPPED_SLICE",
+        "err\tunknown-key\t04015a5a01\tRuntimeException\tUnknown preservation map key: ZZ",
+        "err\tno-substitution-matrix\t1104524e014150015252015444044f515a00\tCRAMException\tsubstitution matrix and tag ID dictionary must be present in the compression header",
+        "err\tno-tag-dictionary\t1104524e01415001525201534d1b2d394e63\tCRAMException\tsubstitution matrix and tag ID dictionary must be present in the compression header"
+      ],
+      "cases": [
+        {
+          "dump": "CramCompressionHeaderDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_compression_header.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 31129701108. 19 rows, byte for byte what an Apple Silicon laptop produced, checksums included: CRC-32 is integer arithmetic and carries no platform in it. Regenerated under htsjdk 5.0.0 from run 39729700778 of htsjdk-rs #271."
+        }
+      ]
+    },
+    {
+      "id": "cram-record-flags",
+      "status": "oracle-backed",
+      "title": "The record's three flag words, and the mate chain that fills two of them",
+      "harness": "tools/cram-conformance",
+      "why": "A BAM record has one flag word. A CRAM record has three: the BAM flags it will become, a CRAM flags byte the format adds, and a mate flags byte that duplicates two bits of the first at DIFFERENT POSITIONS. Mate unmapped is 0x2 here and 0x8 there; mate reverse strand is 0x1 here and 0x20 there. Setting either through the record sets both, and htsjdk's own comment calls the duplication redundant and the specification ambiguous about it. THE TWO NARROW WORDS ARE MASKED TO A BYTE ON THE WAY OUT rather than refused on the way in: 511 reads back as 255, 256 as 0 and -1 as 255. RESTORING MATE INFO WALKS A RING, each record taking its mate from the next and the last from the first, and A CHAIN OF ONE IS LEFT UNTOUCHED because the walk returns before it starts. THE TEMPLATE LENGTH IS COMPUTED ONCE AND NEGATED ONCE, on the first and the last, so the middle record of a triple keeps the zero it was constructed with: measured 250, 0, -250. It is zero if either end is unmapped or the two are on different references, and otherwise NEVER ZERO, because a sign is added to the distance between the two 5' ends: two reads at the same position are one apart. AND A MATE ON NO REFERENCE LOSES ITS POSITION, the start being taken from the mate and then forced to zero.",
+      "compare": {
+        "mode": "lines"
+      },
+      "expect_rows": 64,
+      "expect_contains": [
+        "mask\tcram\t511\t255",
+        "mask\tcram\t256\t0",
+        "mask\tmate\t-1\t255",
+        "chain\ttriple\t0\t1\t0\t0\t200\t250",
+        "chain\ttriple\t1\t33\t1\t0\t300\t0",
+        "chain\ttriple\t2\t17\t0\t0\t100\t-250",
+        "chain\tpair-same-start\t0\t1\t0\t0\t100\t1",
+        "chain\tpair-mate-no-reference\t0\t1\t0\t-1\t0\t0",
+        "chain\tpair-unmapped-mate\t0\t9\t2\t0\t200\t0",
+        "chain\tsingle\t0\t1\t0\t-1\t0\t0",
+        "insert\tpair-second-before\t-101\t101",
+        "detach\t6\t5\t2\t-1"
+      ],
+      "cases": [
+        {
+          "dump": "CramRecordFlagsDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_record_flags.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 31129701108. 64 rows, byte for byte what an Apple Silicon laptop produced: bit arithmetic and integer division carry no platform in them. Regenerated under htsjdk 5.0.0 from run 39729700778 of htsjdk-rs #271."
+        }
+      ]
+    },
+    {
+      "id": "cram-slice-blocks",
+      "status": "oracle-backed",
+      "title": "A slice's blocks, and the order they are written in",
+      "harness": "tools/cram-conformance",
+      "why": "One core block of bits and any number of external blocks of bytes, each named by a content id: the join between the codecs that fill them and the file that carries them. THE WRITTEN ORDER IS BY CONTENT ID AND NOT BY INSERTION, because the externals live in a TreeMap: added 3, 2, 1 the reference wrote 1, 2, 3, and added 300, 2, 128 it wrote 2, 128, 300. The order a caller has is not part of the file. THE READER TAKES A BLOCK COUNT RATHER THAN AN ORDER, so a stream whose core block comes last reads exactly as one whose core block comes first, and THE CHECK THAT THERE WAS A CORE BLOCK AT ALL HAPPENS AFTER EVERY BLOCK HAS BEEN READ. A DUPLICATE CONTENT ID IS REFUSED rather than overwritten, and its message mentions the compression header encoding map, which is not what it is talking about. A block that is neither core nor external is refused with a message naming the type it found.",
+      "compare": {
+        "mode": "lines"
+      },
+      "expect_rows": 13,
+      "expect_contains": [
+        "write\t3.0\t3,2,1\t1,2,3",
+        "write\t3.0\t300,2,128\t2,128,300",
+        "write\t3.0\t7\t7",
+        "read\t3.0\tcore-last\t4\t1,2",
+        "read\t2.1\tcore-first\t4\t1,2",
+        "err\tduplicate\tid=4\tCRAMException\tAttempt to add a duplicate block (id 4 of type EXTERNAL) to compression header encoding map. Existing block is of type EXTERNAL.",
+        "err\tno-core\t2 external blocks\tCRAMException\tA core block is required in a CRAM stream but none was found.",
+        "err\twrong-type\tCOMPRESSION_HEADER\tRuntimeException\tNot a slice block, content type id COMPRESSION_HEADER"
+      ],
+      "cases": [
+        {
+          "dump": "CramSliceBlocksDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_slice_blocks.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 31129701108. 13 rows, byte for byte what an Apple Silicon laptop produced, checksums included."
+        }
+      ]
+    },
+    {
+      "id": "cram-record-read",
+      "status": "oracle-backed",
+      "title": "Reading a CRAM record, in the order the specification prescribes",
+      "harness": "tools/cram-conformance",
+      "why": "The first suite where the port reads bytes THE REFERENCE WROTE FROM RECORDS rather than bytes a dump built by hand: the measurement writes records through htsjdk's own writer, hands back the compression header and every block of the slice, and records what its own reader made of them. EVERY FIELD COMES FROM ITS OWN DATA SERIES AND THE SERIES SHARE STREAMS, so the order the reads happen in is not a detail of the implementation: read two series in the wrong order and both come back wrong with nothing to say so. THE ALIGNMENT START IS A DELTA when the header says so AND THE DELTA MAY BE NEGATIVE, which the corpus carries. THE READ NAME MOVES: preserved names are read before the mate block, generated ones inside it after the mate flags, and the specification says so explicitly. THE MATE FLAGS ARE PROPAGATED INTO THE BAM FLAGS because a writer need not have put them there. AN UNMAPPED RECORD DOES NOT READ ZERO READ FEATURES, it does not consult the series at all. AND A MULTI-REFERENCE SLICE READS A REFERENCE INDEX PER RECORD where a single-reference slice takes the slice's own. AN UNMAPPED RECORD'S BASES COME ONE AT A TIME OUT OF THE SAME SERIES a mapped record's read feature reads from, so a reader that skips them reads the wrong byte in the record that follows and nothing says so; the corpus has that pair. AND THE SCORES A RECORD KEEPS AS AN ARRAY are read through the QS series resolved as a BYTE ARRAY rather than as a byte, which is the same block read a different way. The reference builds that second reader by hand with a comment wondering why. The blocks are carried uncompressed: what compressor each one got is cram-block's business, and carrying the compressed stream would make this suite depend on it.",
+      "compare": {
+        "mode": "lines"
+      },
+      "expect_rows": 245,
+      "expect_contains": [
+        "start\tdelta-negative\t100\tSINGLE_REFERENCE: 0",
+        "record\tdelta-negative\t1\t0\t2\t0\tr1\t10\t0\t100\t-1\t0\t0\t40\t-1\t-\t-\t-\t-",
+        "record\tfeatures\t0\t0\t2\t0\tr0\t10\t0\t100\t-1\t0\t0\t40\t-1\ti@4;I@5;D@7;S@8\t-\t-\t-",
+        "start\tunmapped\t0\tUNMAPPED_UNPLACED",
+        "record\tunmapped\t0\t4\t2\t0\tr0\t10\t-1\t0\t-1\t0\t0\t0\t-1\t-\t-\t43434343434343434343\t-",
+        "record\tscores-preserved\t0\t0\t3\t0\tr0\t10\t0\t100\t-1\t0\t0\t40\t-1\t-\t-\t-\t0a0b0c0d0e0f10111213",
+        "record\tunmapped-then-mapped\t1\t0\t2\t0\tr1\t12\t0\t150\t-1\t0\t0\t40\t-1\ti@3\t-\t-\t-",
+        "start\tmixed\t0\tMULTIPLE_REFERENCE",
+        "block\tplain\tcore\tRAW\t-"
+      ],
+      "cases": [
+        {
+          "dump": "CramRecordReadDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_record_read.txt.gz",
+          "why": "245 rows over eight slices, two of them added by a correction: an unmapped record followed by a mapped one, which is the only arrangement where a reader that skips the unmapped bases desynchronises, and a record whose quality scores are kept as an array. Every record row carries sixteen fields, its bases and its scores among them. From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 31197289078, and byte for byte what an Apple Silicon laptop produced. Regenerated under htsjdk 5.0.0 from run 39729700778 of htsjdk-rs #271."
+        }
+      ]
+    },
+    {
+      "id": "cram-record-write",
+      "status": "oracle-backed",
+      "title": "Writing a CRAM record, the other half of the round trip",
+      "harness": "tools/cram-conformance",
+      "why": "The half that produces the bytes. cram-record-read pins the consumer; this pins the producer, and between them they are a round trip. EVERY ROW CARRIES THE RECORD IT WAS GIVEN IN FULL, field by field and feature by feature with its payload, so the port rebuilds the input rather than taking it from a label, and the blocks have to come out BYTE FOR BYTE what the reference produced: a difference in the order, in a delta or in a single branch shows as bytes that do not match rather than as an error. THREE FEATURES CAN BE READ AND NOT WRITTEN: Bases and Scores fall to the writer's default arm, which throws, while the reader has branches for both, and htsjdk's own comment says it does not generate them. A SUBSTITUTION WHOSE CODE IS NEGATIVE is resolved against the compression header's substitution matrix on the way out, so a record carrying a base and a reference base rather than a code cannot be written without it. AND AN UNMAPPED RECORD WRITES ITS BASES ONE AT A TIME into the same series a mapped record's read feature writes into, with its quality scores nested inside that branch exactly as they are on the read side.",
+      "compare": {
+        "mode": "lines"
+      },
+      "expect_rows": 245,
+      "expect_contains": [
+        "record\tfeatures\t0\t0\t2\t0\tr0\t10\t0\t100\t-1\t0\t0\t40\t-1\ti@4:41;I@5:4347;D@7:3;S@8:5454\t41414141414141414141\t1e1e1e1e1e1e1e1e1e1e\t0",
+        "record\tunmapped\t0\t4\t2\t0\tr0\t10\t-1\t0\t-1\t0\t0\t0\t-1\t-\t43434343434343434343\t14141414141414141414\t0",
+        "record\tscores-preserved\t0\t0\t3\t0\tr0\t10\t0\t100\t-1\t0\t0\t40\t-1\t-\t41414141414141414141\t0a0b0c0d0e0f10111213\t0",
+        "record\tdelta-negative\t1\t0\t2\t0\tr1\t10\t0\t100\t-1\t0\t0\t40\t-1\t-\t41414141414141414141\t1e1e1e1e1e1e1e1e1e1e\t0",
+        "start\tmixed\t0\tMULTIPLE_REFERENCE",
+        "block\tplain\tcore\tRAW\t-"
+      ],
+      "cases": [
+        {
+          "dump": "CramRecordWriteDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_record_write.txt.gz",
+          "why": "245 rows over the same eight slices cram-record-read uses, so the two suites are the two directions of one corpus. Each record row carries seventeen fields including its features with their payloads, its bases, its quality scores and its index into the tag dictionary, which is everything the writer reads off a record. From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 31198211155, and byte for byte what an Apple Silicon laptop produced. Regenerated under htsjdk 5.0.0 from run 39729700778 of htsjdk-rs #271."
+        }
+      ]
+    },
+    {
+      "id": "cram-crai",
+      "status": "oracle-backed",
+      "title": "The CRAM index: six numbers a line, and the arithmetic that queries them",
+      "harness": "tools/cram-conformance",
+      "why": "A .crai is not a structure, it is a sorted text file: one line per slice, six tab-separated integers, gzipped. So what is worth pinning is not a layout but four decisions. UNMAPPED-UNPLACED SORTS LAST whatever its alignment start says, AND ITS START IS NOT CONSULTED AT ALL: two unmapped entries at starts 900 and 100 sort by their container offsets and come out in that order. AN UNMAPPED ENTRY NEVER INTERSECTS, not even with itself, which is a special case in the code rather than something the arithmetic produces. THE OVERLAP TEST IS A MIDPOINT COMPARISON, |a0 + b0 - a1 - b1| < span0 + span1, which is not the same expression as a0 < b1 && a1 < b0 and DOES NOT AGREE WITH IT ON A ZERO SPAN: two identical entries of span zero do not intersect, and neither does a zero-span entry with one that contains it. AND A QUERY WITH A START OR A SPAN BELOW ONE MATCHES THE WHOLE SEQUENCE, so 0 and -1 are not out-of-range values here but a wildcard, and the overlap test is never reached for such a query, which is why an unmapped query finds unmapped entries that would refuse to intersect. One more asymmetry: the line constructor does not make the multi-reference check the other constructor makes, so a line naming -2 parses where a call naming it throws.",
+      "compare": {
+        "mode": "lines"
+      },
+      "expect_rows": 40,
+      "expect_contains": [
+        "sort\tunmapped-last\t1:100:10:0:0:1;-1:1:1:0:0:1;0:100:10:0:0:1\t0:100:10:0:0:1;1:100:10:0:0:1;-1:1:1:0:0:1",
+        "sort\tunmapped-ignores-its-start\t-1:900:10:20:0:1;-1:100:10:10:0:1\t-1:100:10:10:0:1;-1:900:10:20:0:1",
+        "intersect\t0:100:10:0:0:1\t0:110:10:0:0:1\tfalse",
+        "intersect\t0:100:10:0:0:1\t0:109:1:0:0:1\ttrue",
+        "intersect\t0:100:0:0:0:1\t0:100:0:0:0:1\tfalse",
+        "intersect\t0:100:10:0:0:1\t0:100:0:0:0:1\tfalse",
+        "intersect\t-1:100:10:0:0:1\t-1:100:10:0:0:1\tfalse",
+        "find\twhole-sequence-by-span\t0\t100\t0\t0:100:10:0:0:1;0:200:10:0:1:1;0:300:10:0:2:1",
+        "find\tunmapped\t-1\t0\t0\t-1:1:1:0:4:1",
+        "err\tmulti-ref\tsequence=-2\tCRAMException\tCannot directly index a multiref slice.  Index by its constituent references instead.",
+        "err\tnot a number\tx 100 50 1000 20 300\tCRAMException\tjava.lang.NumberFormatException: For input string: \"x\""
+      ],
+      "cases": [
+        {
+          "dump": "CramCraiDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_crai.txt.gz",
+          "why": "40 rows: five entries serialized including one of every field negative and one at the top of every range, three lines parsed, five orderings with the index bytes each produces, nine overlap tests covering both touching boundaries and both zero-span cases, six queries including both wildcards, two leftmost calls and five refusals. A serialized line is shown with its tabs as spaces, because a row of this dump is itself tab separated. From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 31199523506, and byte for byte what an Apple Silicon laptop produced."
+        }
+      ]
+    },
+    {
+      "id": "cram-negotiation",
+      "status": "oracle-backed",
+      "title": "Codec negotiation: what a writer picks, and why",
+      "harness": "tools/cram-conformance",
+      "why": "The reader takes what a file names. The writer CHOOSES, and the choice is what makes one CRAM of a set of records rather than another. THE DATA SERIES TABLE IS FIXED, not derived from the data: twenty-six of the thirty-two series get an encoding, twenty-three external and three stop-byte arrays, and SIX ARE NOT IN THE MAP AT ALL, so a reader that expects every series to be named finds nothing for them rather than a default. THE COMPRESSOR IS CHOSEN BY TRYING ALL THREE, GZIP and rANS at both orders, and THE TIE-BREAK IS THE ORDER OF THE COMPARISONS rather than of the compressions: a thousand identical bytes compress to 29 under GZIP and 29 under rANS 0, and rANS wins. A TAG'S ENCODING COMES FROM ITS TYPE and, for the two variable-width types, from the RANGE of its values: one size and it is a length-prefixed array whose length is a ZERO-BIT Huffman code writing no bits at all, several sizes and a Z becomes a stop-byte array whose STOP BYTE IS A TAB, chosen rather than searched for, so a Z whose text contains a tab is split by its own encoding. A B over a hundred bytes SEARCHES for a byte its data never uses, and otherwise falls back to a length-prefixed array whose two halves are BOTH EXTERNAL ON THE SAME CONTENT ID, which the reference's own comment marks with three question marks. AND TWO RECORDS WHOSE TAGS DIFFER ONLY IN ORDER SHARE ONE DICTIONARY ENTRY, group zero being the empty list every container carries. Every compressor row carries all three candidate lengths, so the rule is checked without a gzip: htsjdk compresses with the JDK's Deflater, whose output length is its zlib's business and not this crate's.",
+      "compare": {
+        "mode": "lines"
+      },
+      "expect_rows": 54,
+      "expect_contains": [
+        "compressor\tall-the-same\t1000 bytes\t29\t29\t36\tRANS",
+        "compressor\ttwo-symbols\t1000 bytes\t30\t156\t41\tGZIP",
+        "compressor\tempty\t-\t20\t0\t0\tRANS",
+        "tag\tXAc\t01,02\tBYTE_ARRAY_LEN\t0304010101000104e0584163",
+        "tag\tXBZ\t61626300,646566676800\tBYTE_ARRAY_STOP\t09e058425a",
+        "tag\tXBB\t630100000001,63020000000102\tBYTE_ARRAY_LEN\t0104e05842420104e0584242",
+        "dictionary\tsame-tags-opposite-order\tXAc,XBc;XBc,XAc\t.;XAcXBc\tindexes=1,1",
+        "dictionary\ttwo-records-different-tags\tXAc;XBc\t.;XAc;XBc\tindexes=1,2",
+        "series\tRN\tBYTE_ARRAY\tBYTE_ARRAY_STOP\t0907",
+        "series\tBB\tBYTE_ARRAY\t-\t-",
+        "series\tBF\tINT\tEXTERNAL\t01"
+      ],
+      "cases": [
+        {
+          "dump": "CramNegotiationDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_negotiation.txt.gz",
+          "why": "54 rows: thirty-two data series with the encoding the default strategy gives each, seven compressor choices with both trial candidates' lengths on every row including one tie, eleven tag encodings covering every type and both branches of the two variable-width ones, and four tag dictionaries with the index each record was given. From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 31205053028, and byte for byte what an Apple Silicon laptop produced. That includes the gzip lengths, so the JDK's zlib gives the same output size on both machines even though nothing here reproduces its bytes. Regenerated under htsjdk 5.0.0 from run 39729700778 of htsjdk-rs #271."
+        }
+      ]
+    },
+    {
+      "id": "cram-negotiation-libdeflate",
+      "title": "CRAM codec negotiation, htsjdk 5.0.0's default deflater",
+      "status": "oracle-backed",
+      "harness": "tools/cram-conformance",
+      "why": "A tag's trial compares GZIP's length with rANS Nx16's, so the deflater can move the choice: under libdeflate, htsjdk 5.0.0's default, a one-byte block goes to rANS Nx16 where the JDK's zlib keeps it on GZIP. The CRAM writer deflates with libdeflate by default, so its choices are checked against 5.0.0 with libdeflate on. The image turns libdeflate off for every other suite (decision 0047); this one turns it back on.",
+      "java_props": [
+        "-Dsamjdk.use_libdeflate=true"
+      ],
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "CramNegotiationDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_negotiation_libdeflate.txt.gz"
+        }
+      ]
+    },
+    {
+      "id": "cram-file-read",
+      "status": "oracle-backed",
+      "title": "A whole CRAM file, from its first byte to its blocks",
+      "harness": "tools/cram-conformance",
+      "why": "Every piece below this has a suite of its own. What this one adds is THAT THEY FIT, over a real file from htsjdk's own test resources: the file definition, the SAM header container, the container header, the compression header, the slice header and the slice's blocks, in that order and at those offsets, with each block's compression undone. THE FIRST CONTAINER IS NOT LIKE THE OTHERS: it holds the SAM header in a FILE_HEADER block rather than a compression header, and a reader that treats it as an ordinary container is refused with the compression header's own message, which is the first thing composing the pieces showed. A CONTAINER'S BLOCKS ARE COMPRESSED AND THE COMPRESSION HEADER'S IS NOT. THE EOF CONTAINER IS A CONTAINER, parsing as one whose record count is zero rather than as a byte pattern. AND THE SORT ORDER htsjdk REPORTS IS NOT IN THE FILE: it says unsorted for a header carrying no SO tag at all. The record rows are htsjdk's and are not compared: reading a record from a slice's blocks is cram-record-read's subject, and turning one into a SAM record needs the reference FASTA the reads were compressed against. They are kept because a walk that produced the wrong blocks would still look right without them.",
+      "compare": {
+        "mode": "lines"
+      },
+      "expect_rows": 16,
+      "expect_contains": [
+        "file\tce5\t11221\t2.1\t-",
+        "samheader\tce5\t5\t0\tunsorted",
+        "container\tce5\t0\t10562\t612\t0\t2\t100100\t6\t7",
+        "slice\tce5\t0\t0\t2\t100100\t6\t5",
+        "block\tce5\t0\tcore\tCORE\tGZIP\t0\t3dcdb547b9b6a8f736d51ee6daa3dcdb55b1f93f3c",
+        "block\tce5\t0\t9\tEXTERNAL\tGZIP\t9\t5555000955550009555500095555000955550009",
+        "container\tce5\t1\t11191\t11\t-1\t4542278\t0\t0\t1"
+      ],
+      "cases": [
+        {
+          "dump": "CramFileReadDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_file_read.txt.gz",
+          "why": "16 rows over ce#5.2.1.cram, a version 2.1 file of six records in one container whose blocks are all GZIP: the definition, the SAM header container, two containers with the second being the EOF one, one slice, five blocks with their compression undone, and six records as htsjdk's own reader produced them. From the pinned container on a real x86-64 runner, published as the golden-pending artefact of run 31208221087, and byte for byte what an Apple Silicon laptop produced."
+        }
+      ]
+    },
+    {
+      "id": "cram-data-loss",
+      "status": "oracle-backed",
+      "title": "The CRAM inputs htsjdk 5.0.0 loses data on",
+      "harness": "tools/cram-conformance",
+      "why": "htsjdk 6.0.0 fixed six CRAM losses (#1837, #1843, #1840, #1887, #1891, #1876); htsjdk-rs matches 5.0.0, which GATK 4.7.0.0 and Picard 3.5.0 ship, so it must lose them too. Each one-record input is written by 5.0.0's makeCRAMWriter and read back by 5.0.0 at SILENT: a mapped SEQ * read comes back 0M without NM and MD, unsigned B arrays come back signed, a Z tag char past 0x7F comes back ?, an unpaired read loses 0x2, 0x8, 0x20, 0x40 and its RNEXT and PNEXT, an RG naming no @RG line is dropped, and two CRAMs joined with the first's EOF container between them read as the first alone. The port reads 5.0.0's bytes to the same records and writes the same inputs to CRAMs that read back the same.",
+      "compare": {
+        "mode": "keyed",
+        "skip_kinds": [
+          "cram"
+        ],
+        "$why": "The cram rows are the bytes 5.0.0 wrote, and their GZIP blocks are the JVM's zlib: a macOS run and the x86-64 container deflate the same blocks to different bytes. CI compares the rest (the reference, the inputs, and every read-back, which do not depend on the deflater). The committed cram rows are from the local run and are what the port's reader is tested on: 5.0.0's own output, through another zlib."
+      },
+      "cases": [
+        {
+          "dump": "CramDataLossDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_data_loss.txt.gz",
+          "why": "19 rows: the reference, five inputs, six CRAMs as 5.0.0 wrote them and six read-backs. From a local run of this dump against the htsjdk 5.0.0 jars (OpenJDK 17, macOS arm64, -Dsamjdk.use_libdeflate=false), not yet from the pinned container; CI re-derives every row but the cram ones there (see compare)."
+        }
+      ]
+    },
+    {
+      "id": "cram-name-tokeniser",
+      "title": "CRAM 3.1 read names past 0x7F",
+      "status": "oracle-backed",
+      "harness": "tools/cram-conformance",
+      "why": "htsjdk 5.0.0's name tokeniser splits a name into UTF-16 chars, writes a one-char fragment as its low byte and a longer one as US-ASCII, and decodes a char byte sign-extended into a buffer of the declared length. So a name past 0x7F comes back changed, zero-padded, or fails with BufferOverflowException; the port encodes to the same bytes and decodes to the same bytes or the same failure.",
+      "compare": {
+        "mode": "named"
+      },
+      "cases": [
+        {
+          "dump": "CramNameTokeniserDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_name_tokeniser.txt.gz",
+          "why": "33 rows from a local run of this dump against the htsjdk 5.0.0 jars (OpenJDK 17, macOS arm64, -Dfile.encoding=UTF-8, the oracle image's charset), not yet from the pinned container. The tokeniser's streams are rANS Nx16, which does not depend on the platform."
+        }
+      ]
+    },
+    {
+      "id": "cram-shared-reference",
+      "title": "One ReferenceSource shared by CRAM readers",
+      "status": "oracle-backed",
+      "harness": "tools/cram-conformance",
+      "why": "One SamReaderFactory.referenceSequence(fa) shares one ReferenceSource across every open(), and 5.0.0 caches its last contig by sequence index alone: a second CRAM whose @SQ order differs is handed the first one's contig 0 and its slice MD5 check throws CRAMException. FastaReference::region_bases_by_index keeps that cache, so one FastaReference passed to both readers fails the same way.",
+      "compare": {
+        "mode": "named"
+      },
+      "cases": [
+        {
+          "dump": "CramSharedReferenceDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_shared_reference.txt.gz",
+          "why": "3 rows from a local run of this dump against the htsjdk 5.0.0 jars (OpenJDK 17, macOS arm64), checked against the pinned image with run_suite.py. The rows are read results, not CRAM bytes."
+        }
+      ]
+    },
+    {
+      "id": "cram-container",
+      "status": "oracle-backed",
+      "title": "The CRAM file definition and container header",
+      "harness": "tools/cram-conformance",
+      "why": "The first structures CRAM builds out of the ITF8s cram-varint pinned: a 26-byte file definition, then containers. Four things a reading of the specification does not give you. THE FILE ID IS PADDED TO EXACTLY 20 BYTES AND TRUNCATED IN SILENCE: CramHeader fills with zeros and copies min(id.length(), 20), so far-too-long-to-fit-in-twenty is written as far-too-long-to-fit- with no error. THE CHECKSUM COVERS THE HEADER AND NOT THE CONTAINER, is written LITTLE ENDIAN, which is the opposite of the CRC in a BGZF block's gzip trailer, and IS ABSENT BELOW VERSION 3, so the same container is four bytes shorter in a 2.1 file and a reader that always consumes them is off by four from the first container onwards. EVERY FILE HAS AT LEAST TWO CONTAINERS: a SAM header container, a data container per block of records, and an EOF container, so a file with no records still has two. AND THE EOF CONTAINER IS RECOGNISED BY A MAGIC NUMBER IN A COORDINATE FIELD: its alignmentStart is 4542278, which is 0x454F46, which is EOF in ASCII. A port that validated coordinates would refuse the end of every well-formed CRAM.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "CramContainerDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_container.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens artefact of the golden-pending run of htsjdk-rs #107. 34 rows: 4 file definitions, 4 file-id paddings, 11 container headers as fields, the same 11 as the raw bytes they occupy, and 4 file walks. The bytes rows are what makes the field rows mean something: a field read at the wrong width shifts every field after it, so parsing the recorded bytes and rendering the result is the layout under test rather than the numbers alone. Regenerated under htsjdk 5.0.0 from run 39729700778 of htsjdk-rs #271."
+        }
+      ]
+    },
+    {
+      "id": "cram-block",
+      "status": "oracle-backed",
+      "title": "The CRAM block, and where it ends",
+      "harness": "tools/cram-conformance",
+      "why": "What a container's byte size actually counts. Each block is a five-field header, two raw bytes then three ITF8s, the compressed content, and a CRC32 from version 3 up. THE CRC COVERS THE HEADER AND THE CONTENT TOGETHER, because Block.read wraps a CRC32InputStream around the whole read, so a block cannot be verified without re-reading its own header and THE FOUR CHECKSUM BYTES SIT OUTSIDE the compressedSize the header declares. A port that walks a container by adding header plus compressed size lands four bytes short of the next block and misreads every block after the first. It is absent below version 3 exactly as the container header's is, so the two version-dependent lengths compound. A CONTENT ID IS ONLY LEGAL ON AN EXTERNAL BLOCK: the constructor throws otherwise, so the field is present in every block and meaningful in one kind. THE FIRST TWO BLOCKS OF EVERY CRAM HAVE FIXED METHODS, not a per-file choice: createGZIPFileHeaderBlock and createRawCompressionHeaderBlock fix them, measured on five files. AND AN ORDINARY FILE USES rANS: the methods present in a four-read CRAM are RAW, GZIP and rANS over 29 blocks, which is the evidence behind decision 0038's scoping. A file with no records uses only RAW and GZIP.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "CramBlockDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_block.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens artefact of the golden-pending run of htsjdk-rs #108. 359 rows over five files: 118 block headers as fields, the same 118 as the raw bytes they occupy, 118 content digests, and 5 per-file method summaries. The content travels as a SHA-256 rather than as bytes because it is what the compressors produce and this suite is about the framing around it; the digest still fails if the framing put a boundary in the wrong place. Regenerated under htsjdk 5.0.0 from run 39729700778 of htsjdk-rs #271."
+        }
+      ]
+    },
+    {
+      "id": "cram-rans",
+      "status": "oracle-backed",
+      "title": "rANS 4x8 order 0, the codec an ordinary CRAM uses",
+      "harness": "tools/cram-conformance",
+      "why": "cram-block measured the compression methods present in a four-read CRAM and found RAW, GZIP and rANS, so this is required rather than optional. Six things are arithmetic rather than layout, and arithmetic is where a port diverges in silence. AN EMPTY INPUT PRODUCES ZERO BYTES, not a nine-byte prefix over an empty table, so a decoder that reads the prefix unconditionally fails on the one input it should find easiest. THE REQUESTED ORDER IS NOT ALWAYS THE WRITTEN ORDER: below MINIMUM_ORDER_1_SIZE = 4 bytes compress uses order 0 whatever the parameters say and the order byte records the order it used, so asking for order 1 on three bytes writes a stream that says 0. THE FOUR FINAL STATES ARE WRITTEN BIG ENDIAN AND THE WHOLE BLOB IS THEN REVERSED, two reversals that cancel, so they arrive at the head of the blob little-endian and in the order rans0, rans1, rans2, rans3, the opposite of the order they were written in. THE NORMALISATION IS FIXED POINT, NOT A DIVISION: tr = (4096 << 31) / T + (1 << 30) / T, then F[j] = (F[j] * tr) >> 31 with a floor of 1, and THE WHOLE ROUNDING RESIDUE IS DUMPED ON ONE SYMBOL, the one with the largest RAW count, ties to the LOWEST index. It is not a nudge: on an input holding symbol i exactly i times, symbol 254 normalises to 31 and symbol 255, whose fair share is the same 31, is written as 152. THE FREQUENCY TABLE'S RUN LENGTHS START AT THE SECOND CONSECUTIVE SYMBOL, so a run of exactly two writes a run byte of 0, and the decoder infers that a run byte follows by peeking at whether the next symbol byte is the current symbol plus one: the marker is inferred from the data and never signalled. AND A UNIFORM INPUT'S BLOB IS FOUR UNCHANGED STATES, because one symbol takes the whole 4096, its complement frequency is zero and its bias is zero, so 1000 identical bytes compress to 29.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "CramRansDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_rans.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens-golden-pending-10 artefact of run 31039805225, the golden-pending run of htsjdk-rs #114. 1782 rows over eighteen inputs: 18 input digests, 18 compressed streams by length and digest, 15 of those whole in hex, 17 prefixes, 822 normalised frequencies beside the raw counts they came from, 17 frequency tables as bytes, 822 encoding symbols field by field, 17 state quadruples, 18 round trips and 18 order decisions. The three largest streams travel as a digest alone; the digest still fails on one wrong byte. The inputs are rebuilt in the Rust test rather than carried here, and the input digests are what say the reconstruction did not drift."
+        }
+      ]
+    },
+    {
+      "id": "cram-rans-order1",
+      "status": "oracle-backed",
+      "title": "rANS 4x8 order 1, the same codec over a different arithmetic",
+      "harness": "tools/cram-conformance",
+      "why": "cram-rans pinned order 0. Order 1 is not order 0 with more tables: five things change and three are not in the specification. THE FREQUENCY TABLE COUNTS THREE BYTES THAT ARE NOT BIGRAMS, because each of the four lanes starts with context 0 and only the first lane's first byte actually follows nothing, so calcFrequenciesOrder1 adds F[0][x] for the byte at each quarter boundary and adds 3 to T[0]. Measured on the four bytes ACGT: context 0 ends up holding A, C, G and T at 1024 apiece, so the table says that after nothing C is exactly as likely as A, which the input never shows, and a port that counts only the bigrams it can see produces a different table on every input. THE NORMALISATION IS FLOATING POINT WHERE ORDER 0'S IS FIXED POINT: p = 4096.0 / T[i] then F[i][j] *= p, a compound assignment on an int that truncates toward zero, so one class holds two arithmetics. THE FREQUENCY TABLE HAS TWO LEVELS OF RUN LENGTH, one over contexts and one over symbols within a context, each inferred by the reader rather than signalled. A FREQUENCY BYTE OF ZERO MEANS 4096 ON THE WAY IN: readStatsOrder1 has `if (D[i].frequencies[j] == 0) D[i].frequencies[j] = TOTAL_FREQ;` and readStatsOrder0 has no such line, so it is a READER-ONLY rule no input can produce, measured on a five-byte table built by hand. AND THE FOUR LANES READ FOUR CONTIGUOUS QUARTERS rather than four interleaved positions, which is why the contexts have to be seeded and why the remainder belongs to the last lane alone.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "CramRansOrder1Dump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_rans_order1.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens-golden-pending-10 artefact of run 31045112037, the golden-pending run of htsjdk-rs #117. 876 rows over sixteen inputs: 16 input digests, 16 compressed streams by length and digest with 15 of them whole in hex, 16 prefixes, 16 quarter-boundary rows, 583 raw context totals, 149 table entries for the inputs whose alphabet is narrow enough to print, 16 digests of the whole 256 by 256 table for every input including those, 16 frequency tables, 16 state quadruples, 16 round trips, and one row that no input can produce: what the reader makes of a frequency byte of zero."
+        }
+      ]
+    },
+    {
+      "id": "cram-preservation-map",
+      "status": "oracle-backed",
+      "title": "The compression header's preservation map",
+      "harness": "tools/cram-conformance",
+      "why": "cram-block measured the compression header as the RAW block that follows the GZIP header block in every CRAM; this is the first thing inside it. Six things are decisions rather than layout. THE MAP SIZE IS A HARDCODED 5, NOT A COUNT: internalWrite calls writeUnsignedITF8(5) and then writes exactly RN, AP, RR, SM and TD in that order whatever the header holds, so the field is a constant wearing a count's clothes. THE WRITE ORDER IS htsjdk'S RATHER THAN THE SPECIFICATION'S and the reader accepts the keys in any order, so it is invisible to a round trip and visible only against the reference's own bytes. A BOOLEAN IS `== 1`, NOT `!= 0`: measured over 0, 1, 2, 127 and 255, only 1 is true, everything else is false, and nothing raises, and three of the five keys go through it. THE SUBSTITUTION MATRIX AND THE TAG DICTIONARY ARE MANDATORY and the check is after the loop, so the message names both keys whichever one is missing. AN UNKNOWN KEY IS A PLAIN RuntimeException carrying the two characters it did not recognise, where a missing mandatory key is a CRAMException: two kinds of failure, and only the second is a CRAM error. AND THE TAG ID DICTIONARY'S FIRST GROUP IS ALWAYS EMPTY, present even in a file where every record carries tags, because group 0 is the record with none. Measured aside: the compression header is the same 160 bytes across four files differing in record count and read length, and only tags move it.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "CramPreservationMapDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_preservation_map.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens-golden-pending-10 artefact of run 31046182377, the golden-pending run of htsjdk-rs #118. 65 rows: 5 compression header blocks by length and digest, 5 preservation maps whole in hex with their two declared sizes, 25 keys in the order they were written, 5 substitution matrices, 5 tag dictionaries and their 6 groups, 5 flag triples as the reference's own reader reported them, 5 boolean probes and 3 refusals. The probes and refusals cannot come from a file: they build compression headers by hand and wrap them in a real RAW block so they go through the same reader a file does. Regenerated under htsjdk 5.0.0 from run 39729700778 of htsjdk-rs #271."
+        }
+      ]
+    },
+    {
+      "id": "cram-substitution-matrix",
+      "status": "oracle-backed",
+      "title": "The substitution matrix, and the comparator that loses to an int",
+      "harness": "tools/cram-conformance",
+      "why": "cram-preservation-map measured the SM key as five bytes and left them opaque; this is what they mean. Each byte packs four two-bit codes, one per possible substitute of that reference base, and the codes are RANKS by observed frequency, so the commonest substitution gets code 0 and the shortest ITF8. Five things are decisions rather than layout. THE SORT IS RUN TWICE AND THE SECOND RUN IS A SORT BY ORDINAL IN DISGUISE: substitutionCodeVector sorts by frequency, writes each rank, ZEROES EVERY FREQUENCY and sorts again with the same comparator, which now falls through to the ordinal tie-break on every pair, so a port that sorts once and packs in sorted order puts the right codes in the wrong slots. THE COMPARATOR SUBTRACTS TWO LONGS AND CASTS TO INT, so two frequencies whose difference is a non-zero multiple of 2^32 compare EQUAL: measured, with C substituted 4294967296 times and nothing else substituted at all, reference base G packs 27 in which C ranks SECOND behind a substitution that never happened, and one more occurrence packs 75 in which C ranks first. A LOWER CASE REFERENCE BASE CAN BE DECODED BUT NOT ENCODED, and N IS THE ONE BASE WITH NO LOWER CASE TWIN because the unrolled constructor's arraycopy has no counterpart for it. AND base's FAILURE MESSAGE BLAMES THE REFERENCE BASE rather than the code, which is the argument that was actually wrong. THE DEFAULT MATRIX IS NOT ZEROES: with nothing observed every frequency ties, the ordinal order wins, and each byte is 0x1b.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "CramSubstitutionMatrixDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_substitution_matrix.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens-golden-pending-10 artefact of run 31047158077, the golden-pending run of htsjdk-rs #119. 122 rows: 35 packed code vectors with the forward lookup each one filled, over seven frequency shapes and five reference bases; 40 decoded rows over four serialized matrices, upper case and lower; 27 answers from code and 18 from base across nine reference bases including zero, minus one and two lower case ones; the three sizes; and toString. Messages are escaped rather than raw because Java formats an invalid base with %c, so they carry a NUL and a U+FFFF."
+        }
+      ]
+    },
+    {
+      "id": "cram-encoding-map",
+      "status": "oracle-backed",
+      "title": "The data series encoding map, and the order it is written in",
+      "harness": "tools/cram-conformance",
+      "why": "The compression header's second map, and the first thing in CRAM that describes a record rather than a container. Six things are decisions rather than layout. THIS MAP'S SIZE IS A REAL COUNT WHERE THE PRESERVATION MAP'S IS THE LITERAL 5: two maps in one header, one counted and one not, and the count here excludes any data series whose encoding is NULL. THE WRITE ORDER IS THE ENUM'S ORDINAL ORDER, not the order the constructor populates in: the map is a TreeMap keyed by the enum so it sorts by ordinal, while the constructor adds the series alphabetically by canonical name, and only the first order is in the bytes. htsjdk WRITES 26 OF THE 32 DATA SERIES: BB and QQ are never written by this implementation, TC and TN are obsolete, TM and TV exist only for tests, so a port that writes all 32 writes a map no htsjdk-written CRAM contains. TC AND TN ARE READ AND THEN DROPPED with a log warning, so the reader's map can hold FEWER entries than the count the file declared. THE CONTENT IDS ARE htsjdk'S AND NOT THE SPECIFICATION'S: it numbers the series 1 to 32 in enum order and a reader must discover them from the map. AND AN UNKNOWN ENCODING ID IS AN ARRAY INDEX rather than a CRAM error, with the read SIGNED, so an id byte of 255 arrives as index -1 and the message says so.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "CramEncodingMapDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_encoding_map.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens-golden-pending-11 artefact of run 31048058704, the golden-pending run of htsjdk-rs #120. 103 rows: 32 data series with their types and content ids, 10 encoding identifiers with which may live in an external block, 2 whole maps with their declared sizes, 52 entries field by field, the 26 series htsjdk writes in write order, the 2 it reads and drops, and 4 refusals. The refusals cannot come from a file: two are names no data series has and two are encoding ids past the end of the enum, one of them negative because the read is signed. Regenerated under htsjdk 5.0.0 from run 39729700778 of htsjdk-rs #271."
+        }
+      ]
+    },
+    {
+      "id": "cram-tag-encoding-map",
+      "status": "oracle-backed",
+      "title": "The tag encoding map, whose keys are the tags themselves",
+      "harness": "tools/cram-conformance",
+      "why": "The compression header's third and last map, which closes it. Its entries have the same shape as the data series map's but its keys are integers, and THE KEY IS THE TAG, PACKED: nameType3BytesToInt shifts the two name bytes and the TYPE into twenty-four bits, so NMc is 5131619 and three spaces are 2105376, and the map needs no separate name field. THE TYPE IS PART OF THE KEY, so one name at two types is TWO entries with two external blocks: measured on a file carrying XX as a string on half its records and as an integer on the other half, the map holds XXZ then XXi because 0x5A is below 0x69. THE WRITE ORDER IS NUMERIC ORDER OF THAT KEY, because the map is a TreeMap<Integer>: measured, two files whose records introduce the same three tags in OPPOSITE orders produce BYTE-IDENTICAL maps, so the order the records arrived in is not in the file and a port that preserves insertion order writes something htsjdk never writes. THE COLLISION GUARD CANNOT FIRE: putTagBlockCompression refuses a tag id equal to a data series content id, and those are 1 to 32 while the smallest printable tag packs to 2105376, so it is real code no input can reach. AND THE TYPE IS THE VALUE'S RATHER THAN THE CALLER'S: htsjdk narrows an integer attribute to the smallest type that holds it, so NM at 1 to 4 is written NMc and NM at 100000 is written NMi from the same Java Integer, which changes the key and therefore the map.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "CramTagEncodingMapDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_tag_encoding_map.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens-golden-pending-11 artefact of run 31048932788, the golden-pending run of htsjdk-rs #121. 32 rows: 9 tag ids packed and unpacked, 5 whole maps with their declared sizes, 9 entries field by field, 5 write orders and 4 answers from the collision guard. Two of the five files exist only to be compared with each other: they introduce the same three tags in opposite orders and their maps are byte-identical. Regenerated under htsjdk 5.0.0 from run 39729700778 of htsjdk-rs #271."
+        }
+      ]
+    },
+    {
+      "id": "cram-slice-header",
+      "status": "oracle-backed",
+      "title": "The slice header, and the six tags that ride in it",
+      "harness": "tools/cram-conformance",
+      "why": "The last frame before CRAM becomes reads. THE BLOCK COUNT DOES NOT COUNT THE HEADER BLOCK: getNumberOfBlocks returns 1 + numberOfExternalBlocks, and measured on five files it equals exactly the number of blocks that FOLLOW the header, so a reader that counts the header among them stops one short. SIX TAGS RIDE IN THE HEADER AND FOUR OF THEM DIGEST NOTHING: B1 and S1 carry a SHA-1, B5 and S5 a SHA-512, and on an unmapped slice all four are the digest of the EMPTY string, byte for byte identical in every file, which is 168 bytes of constant per slice. Only BD and SD move with the reads, and they do NOT move when only the record tags change, which two files differing in exactly that prove. THE TAG SECTION HAS NO LENGTH: it is read to the end of the block, so the block's own length is the only delimiter and a header with no tags is indistinguishable from one whose tags are zero bytes long. THE MD5 IS SIXTEEN ZEROES WHEN THERE IS NONE, so its emptiness is a value rather than an absence. AN ABSENT EMBEDDED REFERENCE IS -1 written as an ITF8, which is the FIVE-byte form, so the commonest value of the field is also its longest encoding. AND THE TAG SECTION IS VERSION-GATED ON BOTH SIDES, so the same slice is shorter in a 2.1 file.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "CramSliceHeaderDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_slice_header.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens-golden-pending-11 artefact of run 31049831397, the golden-pending run of htsjdk-rs #122. 51 rows over five files: 5 slice headers whole in hex and 5 more field by field, 5 declared block counts beside the blocks that actually follow, 30 decoded slice tags, 5 slice counts and the constants. The tags are decoded with the reader's own codec rather than read off the bytes, which is what showed there are six of them and not one. Two of the five files differ only in whether their records carry tags, which is what separates the digests that move from the digests that do not. Regenerated under htsjdk 5.0.0 from run 39729700778 of htsjdk-rs #271."
+        }
+      ]
+    },
+    {
+      "id": "cram-read-features",
+      "status": "oracle-backed",
+      "title": "How a record becomes read features, and what a match costs",
+      "harness": "tools/cram-conformance",
+      "why": "The first half of the CRAM record model. A slice's records are not stored as bases and a cigar: they are an alignment start, a read length, and a list of read features, and EVERYTHING THAT MATCHES THE REFERENCE IS STORED AS NOTHING AT ALL. THE POSITIONS ARE ONE-BASED AND THE INTERFACE SAYS THEY ARE NOT: every construction site passes zeroBasedPositionInRead + 1 while ReadFeature.getPosition's javadoc says zero-based, so a port that believes the doc is off by one on every feature. AN INSERTION OF n BASES BECOMES n FEATURES AND A SOFT CLIP OF n BECOMES ONE, decided five lines apart in the same loop, and htsjdk's own comment says the insertion should use a Bases feature and does not, so Bases and Insertion are read and never written. A MISMATCH SPLITS ON THE ALPHABET, NOT ON THE CIGAR: an ACGTN-to-ACGTN mismatch is a Substitution and anything else is a ReadBase carrying the quality score a second time. THE CIGAR'S OWN CLAIM IS NOT CONSULTED: an X over bases that match emits nothing and an = over bases that differ emits substitutions. PAST THE END OF THE REFERENCE EVERY BASE IS COMPARED AGAINST N, so an N out there matches and four Ns at the end of the reference produce three features. SEQ=* MANUFACTURES Ns that then mismatch, one substitution per position. AND THE MISSING-QUALITY TEST IS AN IDENTITY TEST: baseQualities.equals(NULL_QUALS) is Object.equals on a byte[], so an equal but distinct empty array is indexed like any other and throws.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "CramReadFeatureDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_read_features.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens-cram-read-features artefact of run 31096812285, the golden-pending run of htsjdk-rs #124. 124 rows over twenty cases and one reference that is deliberately not all ACGT, so a base outside ACGTN can be met on the reference side as well as the read side. The twelve operator letters come from the classes rather than from the specification. Two cases end in an exception and carry their inputs like every other row."
+        }
+      ]
+    },
+    {
+      "id": "cram-record-cigar",
+      "status": "oracle-backed",
+      "title": "The cigar rebuilt from read features, where the matches are the gaps",
+      "harness": "tools/cram-conformance",
+      "why": "The way back from the read features. THE CIGAR IS NOT STORED ANYWHERE: it is rebuilt from the feature positions and the read length, and `gap = position - (lastOpPos + lastOpLen)` is the ONLY source of M in the output, so the matches thrown away on the way in come back as the gaps between what was kept. A SUBSTITUTION AND A READBASE ARE BOTH M, so the rebuilt cigar never emits X or =, and a record written with 8X comes back as 8M: the only shape in the corpus whose round trip changes. A FEATURE THAT CONSUMES NO READ BASES WINDS THE READ CURSOR BACK, because the bookkeeping is in read space, and a deletion at the first position therefore leaves the whole read after it: D@1 len=2 over a read of 8 rebuilds as 2D8M. THE SWITCH SILENTLY IGNORES WHAT IT DOES NOT NAME, dropping BaseQualityScore, Scores and Bases, and Bases carries read bases, so a list holding one rebuilds as though it were not there. AND THE READ LENGTH SAYS WHERE THE READ ENDS AND IT WINS: a feature positioned past it is absorbed, and a read length of 0 takes the accumulated length instead.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "CramRecordCigarDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_record_cigar.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens-cram-record-cigar artefact of run 31110570337, the golden-pending run of htsjdk-rs #126. 40 rows: twenty-six hand-built feature lists, so the rebuild is exercised on shapes the writer never emits as well as on shapes it does, and thirteen round trips of a record's own cigar through its features and back. Every row carries the list it came from."
+        }
+      ]
+    },
+    {
+      "id": "cram-restore-bases",
+      "status": "oracle-backed",
+      "title": "The bases restored, in two passes and through a signed lookup",
+      "harness": "tools/cram-conformance",
+      "why": "The last piece of the record model's reverse direction. The bases come from three sources at once: the features say what differs, the reference supplies everything else, and the substitution matrix turns a code back into a base. IT IS TWO PASSES AND THE SECOND ONE OVERWRITES: ReadBase and Bases are skipped in the main loop under a comment saying to defer them, then applied straight into the array, so they win over the reference fill and over what the features before them wrote, and an insertion of GGG at position 1 followed by a Bases of TTT at position 1 restores TTT. THE TRAILING FILL STOPS AT THE END OF THE REFERENCE and leaves the array's own zeros: nothing ever writes an N past the end, a zero becomes one on the way through the lookup. toBamReadBasesInPlace INDEXES A 127-BYTE TABLE WITH A SIGNED BYTE, so a base of 0xE9 is index -23 and a base of 127 is one past the end, and because the table is built by adding 32 to every BAM read base, ']' is an '=' rather than an N. A SUBSTITUTION RESOLVES AGAINST A NORMALIZED REFERENCE BASE, so an IUPAC code on the reference resolves as though it were N. AND UNKNOWN BASES OR A READ LENGTH OF ZERO RETURN THE EMPTY SEQUENCE, with the features not looked at at all. The reference used here is aperiodic on purpose: against ACGTACGT... a reference cursor off by four reads the same bases as a correct one.",
+      "compare": {
+        "mode": "lines"
+      },
+      "cases": [
+        {
+          "dump": "CramRestoreBasesDump",
+          "golden": "crates/htsjdk-cram/tests/data/cram_restore_bases.txt.gz",
+          "why": "From the pinned container on a real x86-64 runner, published as the candidate-goldens-cram-restore-bases artefact of run 31112240771, the golden-pending run of htsjdk-rs #128. 55 rows: twenty-four cases, six failures with the reference's own exception and message, eighteen entries of the lookup table every restored base goes through, and the five rows of the substitution matrix the cases are resolved against. The reference is aperiodic on purpose: against ACGTACGT... a cursor off by four reads the same bases as a correct one, and every case would pass anyway."
+        }
+      ]
+    },
+    {
+      "id": "mersenne-twister",
+      "status": "oracle-backed",
+      "title": "commons-math3's MersenneTwister and the permutation a fingerprint metric draws from it",
+      "harness": "tools/jmath-conformance",
+      "compare": {
+        "mode": "lines"
+      },
+      "why": "commons-math3 seeds from an int with Knuth's multiplier and skips the array-seeding step the reference algorithm runs, so its stream is not a textbook MT19937's. Each accessor consumes its own words, which makes the ORDER of calls part of the answer, and nextPermutation is a partial Fisher-Yates whose first k entries are the result.",
+      "cases": [
+        {
+          "dump": "MersenneTwisterDump",
+          "golden": "crates/jmath/tests/data/mersenne_twister.txt.gz",
+          "why": "Five seeds including zero and both extremes, twelve draws of each accessor, four bounds including a power of two, a mixed sequence that shows each accessor consuming its own words, five permutations including a partial one and one of a single element, the index-map direction a caller reads a permutation in, and the three bound pairs whose refusals name what they were given."
+        }
+      ]
+    }
+  ],
+  "probes": [
+    {
+      "id": "vcf-resort-stable",
+      "title": "Decision 0019: is re-sorting a sorted VCF header still a no-op?",
+      "harness": "tools/vcf-conformance",
+      "class": "ResortProbe",
+      "expect": "CYCLIC_RESORT_STABLE=true",
+      "expect_all": [
+        "CYCLIC_RESORT_STABLE=true",
+        "REALISTIC_RESORT_STABLE=true"
+      ],
+      "on_failure": "Re-sorting is no longer stable. Decision 0019 needs revisiting.",
+      "why": "The port relies on it: writing a header that has already been through the comparator once must not reorder it. Measured stable, not proven stable, so it is re-measured."
+    },
+    {
+      "id": "vcf-contig-order",
+      "title": "Decision 0016: is the VCF header comparator still inconsistent?",
+      "harness": "tools/vcf-conformance",
+      "class": "ContigOrderProbe",
+      "expect": "SAME_OUTPUT=false",
+      "on_failure": "The comparator is now consistent. Decision 0016 can be revisited.",
+      "why": "The cycle is the reason the port uses a total order where htsjdk has none. If a future htsjdk made the comparator consistent, this fails and the divergence can be removed."
+    }
+  ],
+  "goldens_handled_elsewhere": [
+    {
+      "path": "crates/jmath/tests/data/jmath.csv.gz",
+      "job": "pow-portability",
+      "why": "Compared function by function against a corpus regenerated on real silicon, with per-function pass conditions from decision 0007, rather than by byte equality."
+    },
+    {
+      "path": "crates/jmath/tests/data/jmath.aarch64.csv.gz",
+      "job": "cargo test (jmath conformance::math_is_aarch64_java_math)",
+      "why": "arm64 Java 17's Math, the reference for jmath::math under decision 0052; made once on arm64 hardware by JMathDump.java (tools/jmath-conformance/README.md), which no CI runner here has, so it is checked by the unit test rather than regenerated."
+    }
+  ]
+}

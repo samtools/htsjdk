@@ -1,0 +1,56 @@
+{
+ "$comment": "Every host transcendental line in crates/, with its class and reason (tools/audit/arithmetic.py). Math.* is fdlibm through jmath (decision 0052); nothing here stands for one.",
+ "sites": {
+  "crates/htsjdk-metrics/tests/histogram_conformance.rs": {
+   "add(10f64.powf((i as f64 - 100.0) / 10.0), 1.0 + (i % 7) as f64);": "test: an input value for the histogram, not an expected value",
+   "add(x, (10000.0 * (-(t * t)).exp()).floor());": "test: an input value for the histogram, not an expected value"
+  },
+  "crates/htsjdk-vcf/src/attributes.rs": {
+   "Some(sign * value * 2f64.powi(exponent))": "parse: a VCF hex-float field, Double.parseDouble's scaling by an exact power of two"
+  },
+  "crates/htsjdk-vcf/src/encoder.rs": {
+   "check(unit * 10f64.powi((state % 12) as i32 - 3));": "test: the magnitude of a random QUAL fed to both formatters in the_qual_shortcut_is_the_exact_format, an input and never an expected value"
+  },
+  "crates/htsjdk-vcf/src/genotype_likelihoods.rs": {
+   "Some(sign * value * 2f64.powi(exponent))": "parse: a VCF hex-float field, Double.parseDouble's scaling by an exact power of two"
+  },
+  "crates/htsjdk-vcf/tests/record_conformance.rs": {
+   "sign * value * 2f64.powi(exp.parse().expect(\"binary exponent\"))": "parse: the test's own hex-float reader, Double.parseDouble's exact power-of-two scaling",
+   "value += digit * 16f64.powi(-(i as i32 + 1));": "parse: the test's own hex-float reader, Double.parseDouble's exact power-of-two scaling"
+  },
+  "crates/jmath/examples/measure.rs": {
+   "\"cbrt\" => x.cbrt(),": "test: the host column the conformance report measures against the Java corpus",
+   "\"cos\" => x.cos(),": "test: the host column the conformance report measures against the Java corpus",
+   "\"exp\" => x.exp(),": "test: the host column the conformance report measures against the Java corpus",
+   "\"expm1\" => x.exp_m1(),": "test: the host column the conformance report measures against the Java corpus",
+   "\"log\" => x.ln(),": "test: the host column the conformance report measures against the Java corpus",
+   "\"log10\" => x.log10(),": "test: the host column the conformance report measures against the Java corpus",
+   "\"log1p\" => x.ln_1p(),": "test: the host column the conformance report measures against the Java corpus",
+   "\"pow\" => x.powf(y),": "test: the host column the conformance report measures against the Java corpus",
+   "\"sin\" => x.sin(),": "test: the host column the conformance report measures against the Java corpus"
+  },
+  "crates/jmath/src/beta.rs": {
+   "let p = 10.0f64.powf(-3.0);": "test: an input probability for a regularized-beta unit test"
+  },
+  "crates/jmath/src/brent.rs": {
+   "let pair = maximize(f64::sin, 0.01, 20.0, 1.0, 0.01, 0.01, 100).expect(\"optimised\");": "test: a unit test's objective function for the optimiser"
+  },
+  "crates/jmath/src/fast_math_exp.rs": {
+   "(ours - x.exp()).abs() <= 1e-9 * x.exp().abs().max(1e-300),": "test: a relative tolerance against the host, not an expected value"
+  },
+  "crates/jmath/src/fast_math_log.rs": {
+   "(ours - x.ln()).abs() <= 1e-12 * x.ln().abs().max(1.0),": "test: a relative tolerance against the host, not an expected value"
+  },
+  "crates/jmath/tests/conformance.rs": {
+   "\"cbrt\" => x.cbrt(),": "test: the host column the conformance report measures against the Java corpus",
+   "\"cos\" => x.cos(),": "test: the host column the conformance report measures against the Java corpus",
+   "\"sin\" => x.sin(),": "test: the host column the conformance report measures against the Java corpus",
+   "if same(x.exp(), math) {": "test: the host column the conformance report measures against the Java corpus",
+   "if same(x.powf(y), math) {": "test: the host column the conformance report measures against the Java corpus"
+  },
+  "crates/jmath/tests/fastmath_exp.rs": {
+   "\"FastMath.log({x:e})\"": "test: a message string naming FastMath, not a call",
+   "assert_eq!(ours.to_bits(), want.to_bits(), \"FastMath.exp({x:e})\");": "test: a message string naming FastMath, not a call"
+  }
+ }
+}
