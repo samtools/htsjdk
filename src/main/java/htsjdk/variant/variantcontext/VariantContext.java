@@ -41,6 +41,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -1975,6 +1976,50 @@ public class VariantContext implements HtsRecord, Feature, Serializable {
      */
     public int getAlleleIndex(final Allele allele) {
         return getAlleles().indexOf(allele);
+    }
+
+    /**
+     * Gets the INFO/AF frequency for an alternate allele, or null if the allele
+     * or its frequency is absent. The reference allele has no INFO/AF value.
+     */
+    public Double getAF(final Allele allele) {
+        final int index = getAlleleIndex(allele) - 1;
+        if (index < 0) return null;
+        final List<Double> values = commonInfo.getAttributeAsDoubleList(VCFConstants.INFO.ALLELE_FREQUENCY, null);
+        return index < values.size() ? values.get(index) : null;
+    }
+
+    /**
+     * Gets the INFO/AC count for an alternate allele, or null if the allele
+     * or its count is absent. The reference allele has no INFO/AC value.
+     */
+    public Integer getAC(final Allele allele) {
+        final int index = getAlleleIndex(allele) - 1;
+        if (index < 0) return null;
+        final List<Integer> values = commonInfo.getAttributeAsIntList(VCFConstants.INFO.ALLELE_COUNT, null);
+        return index < values.size() ? values.get(index) : null;
+    }
+
+    /** Gets the largest reported alternate-allele INFO/AF value, or null when all values are missing. */
+    public Double getMaxAF() {
+        return commonInfo
+                .getAttributeAsDoubleList(VCFConstants.INFO.ALLELE_FREQUENCY, null)
+                .stream()
+                .limit(getNAlleles() - 1)
+                .filter(Objects::nonNull)
+                .max(Double::compare)
+                .orElse(null);
+    }
+
+    /** Gets the largest reported alternate-allele INFO/AC value, or null when all values are missing. */
+    public Integer getMaxAC() {
+        return commonInfo
+                .getAttributeAsIntList(VCFConstants.INFO.ALLELE_COUNT, null)
+                .stream()
+                .limit(getNAlleles() - 1)
+                .filter(Objects::nonNull)
+                .max(Integer::compare)
+                .orElse(null);
     }
 
     /**

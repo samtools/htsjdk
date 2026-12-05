@@ -83,6 +83,10 @@ class VariantJEXLContext implements JexlContext {
             result = vc.getAttribute(name);
         } else if (vc.getFilters().contains(name)) {
             result = true_string;
+        } else if ("maxAF".equals(name)) {
+            result = vc.getMaxAF();
+        } else if ("maxAC".equals(name)) {
+            result = vc.getMaxAC();
         }
 
         return result;

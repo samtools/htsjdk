@@ -1486,6 +1486,22 @@ public class VariantContextUnitTest extends VariantBaseTest {
         return createTestVariantContext(alleles, null, genotypes);
     }
 
+    @Test
+    public void testAlternateAlleleCountAndFrequency() {
+        final Allele g = Allele.ALT_G;
+        final VariantContext vc = new VariantContextBuilder("test", "1", 1, 1, List.of(Aref, T, C, g))
+                .attribute("AF", List.of("0.1", ".", "0.3"))
+                .attribute("AC", List.of(2, ".", 6))
+                .make();
+        Assert.assertEquals(vc.getAF(T), Double.valueOf(0.1));
+        Assert.assertEquals(vc.getAC(g), Integer.valueOf(6));
+        Assert.assertNull(vc.getAF(C));
+        Assert.assertNull(vc.getAC(Aref));
+        final VariantJEXLContext context = new VariantJEXLContext(vc);
+        Assert.assertEquals(context.get("maxAF"), 0.3);
+        Assert.assertEquals(context.get("maxAC"), 6);
+    }
+
     // validateChromosomeCounts: PASS conditions
     @DataProvider
     public Object[][] testValidateChromosomeCountsDataProvider() {
