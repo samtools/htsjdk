@@ -34,7 +34,6 @@ import htsjdk.samtools.util.zip.InflaterFactory;
 import java.io.*;
 import java.net.URL;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -468,20 +467,58 @@ public class BlockCompressedInputStream extends InputStream implements LocationA
         if (!stream.markSupported()) {
             throw new RuntimeException("Cannot test non-buffered stream");
         }
-        stream.mark(BlockCompressedStreamConstants.BLOCK_HEADER_LENGTH);
-        final byte[] buffer = new byte[BlockCompressedStreamConstants.BLOCK_HEADER_LENGTH];
-        final int count = readBytes(stream, buffer, 0, BlockCompressedStreamConstants.BLOCK_HEADER_LENGTH);
-        stream.reset();
-        return count == BlockCompressedStreamConstants.BLOCK_HEADER_LENGTH && isValidBlockHeader(buffer);
+        stream.mark(BlockCompressedStreamConstants.MAX_COMPRESSED_BLOCK_SIZE);
+        try {
+            final byte[] initial = new byte[BlockCompressedStreamConstants.BLOCK_HEADER_LENGTH];
+            if (readBytes(stream, initial, 0, initial.length) != initial.length) return false;
+            final int headerLength = bgzfHeaderLength(initial, 0);
+            if (headerLength == 0) return false;
+            if (headerLength == initial.length) return bgzfBlockLength(initial, 0, headerLength) > 0;
+            final byte[] header = Arrays.copyOf(initial, headerLength);
+            final int extraLength = headerLength - initial.length;
+            return readBytes(stream, header, initial.length, extraLength) == extraLength
+                    && bgzfBlockLength(header, 0, headerLength) > 0;
+        } finally {
+            stream.reset();
+        }
     }
 
-    private static boolean isValidBlockHeader(final byte[] buffer) {
-        return (buffer[0] == BlockCompressedStreamConstants.GZIP_ID1
-                && (buffer[1] & 0xFF) == BlockCompressedStreamConstants.GZIP_ID2
-                && (buffer[3] & BlockCompressedStreamConstants.GZIP_FLG) != 0
-                && buffer[10] == BlockCompressedStreamConstants.GZIP_XLEN
-                && buffer[12] == BlockCompressedStreamConstants.BGZF_ID1
-                && buffer[13] == BlockCompressedStreamConstants.BGZF_ID2);
+    // RFC 1952's fixed header plus XLEN. BGZF requires FEXTRA and a BC subfield.
+    static final int FIXED_GZIP_HEADER_LENGTH = 12;
+
+    static int bgzfHeaderLength(final byte[] buffer, final int offset) {
+        if (buffer[offset] != BlockCompressedStreamConstants.GZIP_ID1
+                || (buffer[offset + 1] & 0xff) != BlockCompressedStreamConstants.GZIP_ID2
+                || buffer[offset + 2] != BlockCompressedStreamConstants.GZIP_CM_DEFLATE
+                || buffer[offset + 3] != BlockCompressedStreamConstants.GZIP_FLG) {
+            return 0;
+        }
+        final int extraLength = unpackInt16(buffer, offset + 10);
+        final int headerLength = FIXED_GZIP_HEADER_LENGTH + extraLength;
+        return extraLength >= BlockCompressedStreamConstants.GZIP_XLEN
+                        && headerLength + BlockCompressedStreamConstants.BLOCK_FOOTER_LENGTH + 2
+                                <= BlockCompressedStreamConstants.MAX_COMPRESSED_BLOCK_SIZE
+                ? headerLength
+                : 0;
+    }
+
+    static int bgzfBlockLength(final byte[] buffer, final int offset, final int headerLength) {
+        final int end = offset + headerLength;
+        int blockLength = 0;
+        for (int pos = offset + FIXED_GZIP_HEADER_LENGTH; pos < end;) {
+            if (end - pos < 4) return 0;
+            final int subfieldLength = unpackInt16(buffer, pos + 2);
+            if (subfieldLength > end - pos - 4) return 0;
+            if (buffer[pos] == BlockCompressedStreamConstants.BGZF_ID1
+                    && buffer[pos + 1] == BlockCompressedStreamConstants.BGZF_ID2) {
+                if (blockLength != 0 || subfieldLength != BlockCompressedStreamConstants.BGZF_LEN) return 0;
+                blockLength = unpackInt16(buffer, pos + 4) + 1;
+            }
+            pos += 4 + subfieldLength;
+        }
+        return blockLength >= headerLength + BlockCompressedStreamConstants.BLOCK_FOOTER_LENGTH + 2
+                ? blockLength
+                : 0;
     }
 
     /**
@@ -553,26 +590,37 @@ public class BlockCompressedInputStream extends InputStream implements LocationA
         }
         long blockAddress = mStreamOffset;
         try {
-            final int headerByteCount = readBytes(mFileBuffer, 0, BlockCompressedStreamConstants.BLOCK_HEADER_LENGTH);
-            mStreamOffset += headerByteCount;
-            if (headerByteCount == 0) {
+            final int initialLength = BlockCompressedStreamConstants.BLOCK_HEADER_LENGTH;
+            final int fixedCount = readBytes(mFileBuffer, 0, initialLength);
+            mStreamOffset += fixedCount;
+            if (fixedCount == 0) {
                 // Handle case where there is no empty gzip block at end.
                 return new DecompressedBlock(blockAddress, new byte[0], 0);
             }
-            if (headerByteCount != BlockCompressedStreamConstants.BLOCK_HEADER_LENGTH) {
+            if (fixedCount != initialLength) {
                 return new DecompressedBlock(
-                        blockAddress, headerByteCount, new IOException(INCORRECT_HEADER_SIZE_MSG + getSource()));
+                        blockAddress, fixedCount, new IOException(INCORRECT_HEADER_SIZE_MSG + getSource()));
             }
-            final int blockLength = unpackInt16(mFileBuffer, BlockCompressedStreamConstants.BLOCK_LENGTH_OFFSET) + 1;
-            if (blockLength < BlockCompressedStreamConstants.BLOCK_HEADER_LENGTH || blockLength > mFileBuffer.length) {
+            final int headerLength = bgzfHeaderLength(mFileBuffer, 0);
+            if (headerLength == 0) {
+                return new DecompressedBlock(blockAddress, fixedCount, new IOException("Invalid BGZF header in " + getSource()));
+            }
+            final int extraLength = headerLength - initialLength;
+            final int extraCount = readBytes(mFileBuffer, initialLength, extraLength);
+            mStreamOffset += extraCount;
+            if (extraCount != extraLength) {
+                return new DecompressedBlock(
+                        blockAddress, fixedCount + extraCount, new IOException(INCORRECT_HEADER_SIZE_MSG + getSource()));
+            }
+            final int blockLength = bgzfBlockLength(mFileBuffer, 0, headerLength);
+            if (blockLength == 0) {
                 return new DecompressedBlock(
                         blockAddress,
                         blockLength,
                         new IOException(UNEXPECTED_BLOCK_LENGTH_MSG + blockLength + " for " + getSource()));
             }
-            final int remaining = blockLength - BlockCompressedStreamConstants.BLOCK_HEADER_LENGTH;
-            final int dataByteCount =
-                    readBytes(mFileBuffer, BlockCompressedStreamConstants.BLOCK_HEADER_LENGTH, remaining);
+            final int remaining = blockLength - headerLength;
+            final int dataByteCount = readBytes(mFileBuffer, headerLength, remaining);
             mStreamOffset += dataByteCount;
             if (dataByteCount != remaining) {
                 return new DecompressedBlock(
@@ -643,7 +691,7 @@ public class BlockCompressedInputStream extends InputStream implements LocationA
         return bytesRead;
     }
 
-    private int unpackInt16(final byte[] buffer, final int offset) {
+    private static int unpackInt16(final byte[] buffer, final int offset) {
         return ((buffer[offset] & 0xFF) | ((buffer[offset + 1] & 0xFF) << 8));
     }
 
@@ -720,21 +768,11 @@ public class BlockCompressedInputStream extends InputStream implements LocationA
             channel.position(fileSize - bufsize);
             readFully(channel, ByteBuffer.wrap(bufferArray));
             for (int i = bufferArray.length - BlockCompressedStreamConstants.EMPTY_GZIP_BLOCK.length; i >= 0; --i) {
-                if (!preambleEqual(
-                        BlockCompressedStreamConstants.GZIP_BLOCK_PREAMBLE,
-                        bufferArray,
-                        i,
-                        BlockCompressedStreamConstants.GZIP_BLOCK_PREAMBLE.length)) {
-                    continue;
-                }
-                final ByteBuffer byteBuffer =
-                        ByteBuffer.wrap(bufferArray, i + BlockCompressedStreamConstants.GZIP_BLOCK_PREAMBLE.length, 4);
-                byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
-                final int totalBlockSizeMinusOne = byteBuffer.getShort() & 0xFFFF;
-                if (bufferArray.length - i == totalBlockSizeMinusOne + 1) {
+                final int available = bufferArray.length - i;
+                final int headerLength = bgzfHeaderLength(bufferArray, i);
+                if (headerLength > 0 && headerLength <= available
+                        && bgzfBlockLength(bufferArray, i, headerLength) == available) {
                     return FileTermination.HAS_HEALTHY_LAST_BLOCK;
-                } else {
-                    return FileTermination.DEFECTIVE;
                 }
             }
             return FileTermination.DEFECTIVE;
@@ -778,16 +816,6 @@ public class BlockCompressedInputStream extends InputStream implements LocationA
         if (checkTermination(file) == FileTermination.DEFECTIVE) {
             throw new SAMException(file.toUri() + " does not have a valid GZIP block at the end of the file.");
         }
-    }
-
-    private static boolean preambleEqual(
-            final byte[] preamble, final byte[] buf, final int startOffset, final int length) {
-        for (int i = 0; i < length; ++i) {
-            if (preamble[i] != buf[i + startOffset]) {
-                return false;
-            }
-        }
-        return true;
     }
 
     protected static class DecompressedBlock {
