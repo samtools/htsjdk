@@ -1500,6 +1500,9 @@ public class VariantContextUnitTest extends VariantBaseTest {
         final VariantJEXLContext context = new VariantJEXLContext(vc);
         Assert.assertEquals(context.get("maxAF"), 0.3);
         Assert.assertEquals(context.get("maxAC"), 6);
+        final VariantContext withNaN =
+                new VariantContextBuilder(vc).attribute("AF", List.of("NaN", ".", "0.3")).make();
+        Assert.assertEquals(withNaN.getMaxAF(), Double.valueOf(0.3));
     }
 
     // validateChromosomeCounts: PASS conditions

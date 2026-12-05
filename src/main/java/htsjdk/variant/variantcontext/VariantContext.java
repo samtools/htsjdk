@@ -2000,13 +2000,13 @@ public class VariantContext implements HtsRecord, Feature, Serializable {
         return index < values.size() ? values.get(index) : null;
     }
 
-    /** Gets the largest reported alternate-allele INFO/AF value, or null when all values are missing. */
+    /** Gets the largest non-NaN alternate-allele INFO/AF value, or null when no such value is present. */
     public Double getMaxAF() {
         return commonInfo
                 .getAttributeAsDoubleList(VCFConstants.INFO.ALLELE_FREQUENCY, null)
                 .stream()
                 .limit(getNAlleles() - 1)
-                .filter(Objects::nonNull)
+                .filter(value -> value != null && !value.isNaN())
                 .max(Double::compare)
                 .orElse(null);
     }
