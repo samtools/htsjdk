@@ -8,7 +8,7 @@ We welcome engagement, and the most useful contributions are often not code. Thi
 
 - **Issues and test cases are the most valuable contributions right now.** A well-researched issue with a reproducible failing test is often worth more to us than a pull request.
 - **Open an issue before a pull request**, unless you are in one of the groups listed under [Who can open a pull request](#who-can-open-a-pull-request). Pull requests that nobody invited may be closed without review.
-- **AI-generated pull requests without significant evidence of human engagement will be closed.** Use AI tools if you like; we do. But you must understand the change, make its decisions and stand behind it.
+- **AI-assisted work is accepted, and is the norm in htsjdk, but a person is responsible for every issue and pull request.** That person must understand the change, make its decisions and stand behind it. AI-generated pull requests without significant evidence of human engagement will be closed.
 - **We treat a pull request as a detailed description of a problem plus one possible solution**, not as a request to merge that code. We may ask for major changes, or write our own version and credit you for it.
 
 ## What helps most
@@ -29,7 +29,7 @@ Pull requests don't get priority over issues: we work through both as time allow
 You can open a pull request without asking first if you are:
 
 - someone the maintainers know;
-- someone with a history of positive contributions to htsjdk;
+- someone with a history of positive contributions to htsjdk and/or other projects in the [samtools organisation](https://github.com/samtools);
 - someone well known in the field; or
 - someone with a clear track record of high-value pull requests to other projects. Link a few in your pull request.
 
@@ -43,7 +43,7 @@ An open issue is not an invitation. Many of our older issues record a decision t
 
 ### AI-assisted contributions
 
-We use AI coding tools ourselves and don't mind if you do. What we need is evidence that a person understood the problem, made the decisions and checked the result. Pull requests without significant evidence of human engagement will be closed without review.
+We use AI coding tools ourselves and expect you will too. What we need is evidence that a person understood the problem, made the decisions and checked the result. Pull requests without significant evidence of human engagement will be closed without review.
 
 Signs that a pull request lacks it:
 
