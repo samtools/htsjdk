@@ -1,7 +1,7 @@
 <!--
 Search the issue tracker first: https://github.com/samtools/htsjdk/issues?q=
 
-If you'd like to fix this yourself, describe the change you propose under "Proposed change" and wait for a maintainer to invite a pull request. See CONTRIBUTING.md.
+If you'd like to fix this yourself, describe the change you propose under "Proposed change" and wait for a maintainer to invite a pull request, unless you are in one of the groups CONTRIBUTING.md lists as able to open one directly.
 -->
 
 ### What happened, or what you need

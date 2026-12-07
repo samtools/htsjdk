@@ -106,7 +106,7 @@ For reliable passphrase prompting on macOS, install `pinentry-mac`:
 brew install pinentry-mac
 ```
 
-Then configure `gpg-agent` to use it. Add to `~/.gnupg/gpg-agent.conf`:
+Then configure `gpg-agent` to use it. Add to `~/.gnupg/gpg-agent.conf`, using the path that `which pinentry-mac` prints (`/opt/homebrew/bin/pinentry-mac` on Apple silicon, `/usr/local/bin/pinentry-mac` on Intel); the file doesn't expand shell variables:
 
 ```
 pinentry-program /opt/homebrew/bin/pinentry-mac
@@ -171,7 +171,7 @@ minor releases on a stable major line).
 
 ### Publishing a Snapshot
 
-Snapshots are published from any state of the repository without signing:
+Snapshots are published without signing. The build doesn't check the working tree, so publish from a clean one: the version names only the commit, and uncommitted changes would ship under a hash that doesn't contain them.
 
 ```bash
 ./gradlew publishAllPublicationsToCentralPortalSnapshots
@@ -186,9 +186,7 @@ Releases are published from a git tag. The full process:
 
 #### Step 1: Tag the Release
 
-Make sure `nextVersionBump` in `build.gradle` matches the kind of release you
-intend to ship (major / minor / patch). Then check the version and tag the
-release commit:
+Make sure `nextVersionBump` in `build.gradle` matches the kind of release you intend to ship (major / minor / patch). Commit everything the release needs and check that `git status` shows a clean working tree: the tag can't include uncommitted changes, and the release build refuses a dirty tree. Then check the version and tag the release commit:
 
 ```bash
 ./gradlew -q printVersion   # prints e.g. "5.0.0-23c681a-SNAPSHOT"

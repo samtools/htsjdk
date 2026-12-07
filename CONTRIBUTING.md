@@ -132,8 +132,11 @@ To install to your local Maven repository (e.g. for testing with downstream proj
 Before opening a pull request, run the checks that CI runs:
 
 ```bash
-./gradlew compileJava benchesJar test spotlessCheck spotBugsMain spotBugsTest forbiddenApisMain
+./gradlew spotlessCheck
+./gradlew compileJava benchesJar test spotBugsMain spotBugsTest forbiddenApisMain
 ```
+
+Run `spotlessCheck` on its own, as CI does: compiling reformats the source in place first, so in the same build the check would see the reformatted files rather than what you committed. Commit any formatting changes the build makes.
 
 Some tests compare htsjdk with samtools and bcftools. CI installs samtools, bcftools and tabix with `scripts/install-samtools.sh` before running the tests.
 
