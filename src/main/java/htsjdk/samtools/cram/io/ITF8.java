@@ -48,30 +48,39 @@ public class ITF8 {
      */
     public static int readUnsignedITF8(final InputStream inputStream) {
         try {
-            final int b1 = inputStream.read();
-            if (b1 == -1) throw new RuntimeEOFException();
+            final int b1 = readByte(inputStream);
 
             if ((b1 & 128) == 0) return b1;
 
-            if ((b1 & 64) == 0) return ((b1 & 127) << 8) | inputStream.read();
+            if ((b1 & 64) == 0) return ((b1 & 127) << 8) | readByte(inputStream);
 
             if ((b1 & 32) == 0) {
-                final int b2 = inputStream.read();
-                final int b3 = inputStream.read();
+                final int b2 = readByte(inputStream);
+                final int b3 = readByte(inputStream);
                 return ((b1 & 63) << 16) | b2 << 8 | b3;
             }
 
             if ((b1 & 16) == 0)
-                return ((b1 & 31) << 24) | inputStream.read() << 16 | inputStream.read() << 8 | inputStream.read();
+                return ((b1 & 31) << 24)
+                        | readByte(inputStream) << 16
+                        | readByte(inputStream) << 8
+                        | readByte(inputStream);
 
             return ((b1 & 15) << 28)
-                    | inputStream.read() << 20
-                    | inputStream.read() << 12
-                    | inputStream.read() << 4
-                    | (15 & inputStream.read());
+                    | readByte(inputStream) << 20
+                    | readByte(inputStream) << 12
+                    | readByte(inputStream) << 4
+                    | (15 & readByte(inputStream));
         } catch (IOException e) {
             throw new RuntimeIOException(e);
         }
+    }
+
+    /** Reads one byte, throwing {@link RuntimeEOFException} if the stream ends before the value does. */
+    private static int readByte(final InputStream inputStream) throws IOException {
+        final int b = inputStream.read();
+        if (b == -1) throw new RuntimeEOFException();
+        return b;
     }
 
     /**

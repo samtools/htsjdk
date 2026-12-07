@@ -113,4 +113,22 @@ public class ITF8Test extends HtsjdkTest {
         ByteBuffer bb = ByteBuffer.wrap(new byte[0]);
         ITF8.readUnsignedITF8(bb);
     }
+
+    @DataProvider(name = "truncatedITF8")
+    public static Object[][] truncatedITF8Provider() {
+        // each array is the start of a longer ITF8 value: the stream ends before the value does
+        return new Object[][] {
+            {new byte[] {(byte) 0x80}},
+            {new byte[] {(byte) 0xC0, 0x00}},
+            {new byte[] {(byte) 0xE0, 0x00, 0x00}},
+            {new byte[] {(byte) 0xF0, 0x00, 0x00, 0x00}},
+        };
+    }
+
+    @Test(dataProvider = "truncatedITF8", expectedExceptions = RuntimeEOFException.class)
+    public void truncatedStreamTest(final byte[] truncated) throws IOException {
+        try (InputStream stream = new ByteArrayInputStream(truncated)) {
+            ITF8.readUnsignedITF8(stream);
+        }
+    }
 }
