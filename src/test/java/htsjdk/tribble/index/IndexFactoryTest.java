@@ -61,6 +61,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.testng.Assert;
 import org.testng.annotations.DataProvider;
@@ -428,5 +429,24 @@ public class IndexFactoryTest extends HtsjdkTest {
                 TribbleException.class,
                 () -> IndexFactory.createIndex(bcf, new BCF2Codec(), IndexFactory.IndexType.CSI, null));
         assertMessageContains(e, "needs a BGZF-compressed BCF");
+    }
+
+    @Test
+    public void dynamicIndexFeatureLengthStatsDescribeFeatureLengths() throws IOException {
+        final Path bed = Files.createTempFile("features", ".bed");
+        bed.toFile().deleteOnExit();
+        final DynamicIndexCreator creator =
+                new DynamicIndexCreator(bed, IndexFactory.IndexBalanceApproach.FOR_SEEK_TIME);
+        final int[] lengths = {10, 10, 600, 10, 10};
+        int start = 1;
+        long filePosition = 0;
+        for (final int length : lengths) {
+            creator.addFeature(new SimpleFeature("chr1", start, start + length - 1), filePosition);
+            start += 1000;
+            filePosition += 100;
+        }
+        final Map<String, String> properties =
+                creator.finalizeIndex(filePosition).getProperties();
+        Assert.assertEquals(Double.parseDouble(properties.get("FEATURE_LENGTH_MEAN")), 128.0, 1e-9);
     }
 }
