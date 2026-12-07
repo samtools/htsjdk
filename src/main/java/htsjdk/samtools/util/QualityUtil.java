@@ -46,9 +46,12 @@ public final class QualityUtil {
         return errorProbabilityByPhredScore[i];
     }
 
-    /** Gets the phred score for any given probability of error. */
+    /**
+     * Gets the phred score for any given probability of error. A probability of 0 gives {@link Integer#MAX_VALUE}.
+     */
     public static int getPhredScoreFromErrorProbability(final double probability) {
-        return (int) Math.round(-10 * Math.log10(probability));
+        // Math.round(Infinity) is Long.MAX_VALUE, which a plain cast to int would turn into -1
+        return (int) Math.min(Math.round(-10 * Math.log10(probability)), Integer.MAX_VALUE);
     }
 
     /** Gets the phred score given the specified observations and errors. */
