@@ -984,4 +984,22 @@ public class AbstractVCFCodecTest extends VariantBaseTest {
         Assert.assertEquals(lines, List.of());
         Assert.assertEquals(namesOf(header[0].getSequenceDictionary()), List.of(chr1, hla));
     }
+
+    @Test
+    public void glIsConvertedToPlForASampleWithoutPlAfterASampleWithPl() {
+        final String header = "##fileformat=VCFv4.2\n"
+                + "##FORMAT=<ID=GT,Number=1,Type=String,Description=\"Genotype\">\n"
+                + "##FORMAT=<ID=PL,Number=G,Type=Integer,Description=\"Phred-scaled likelihoods\">\n"
+                + "##FORMAT=<ID=GL,Number=G,Type=Float,Description=\"Log10 likelihoods\">\n"
+                + "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\tS2\n";
+        final VCFCodec codec = new VCFCodec();
+        codec.readActualHeader(new LineIteratorImpl(
+                new SynchronousLineReader(new ByteArrayInputStream(header.getBytes(StandardCharsets.UTF_8)))));
+        final VariantContext vc =
+                codec.decode("1\t100\t.\tA\tC\t50\tPASS\t.\tGT:PL:GL\t0/1:10,0,20:.\t0/1:.:-1,-0.1,-2");
+        Assert.assertEquals(vc.getGenotype("S1").getPL(), new int[] {10, 0, 20});
+        final Genotype s2 = vc.getGenotype("S2");
+        Assert.assertTrue(s2.hasPL(), s2.toString());
+        Assert.assertEquals(s2.getPL(), new int[] {9, 0, 19});
+    }
 }

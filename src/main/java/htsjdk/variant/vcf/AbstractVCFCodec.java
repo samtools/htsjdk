@@ -909,8 +909,8 @@ public abstract class AbstractVCFCodec extends AsciiFeatureCodec<VariantContext>
         final Map<String, List<Allele>> alleleMap = nParts > 2 ? new HashMap<>(3) : null;
 
         // cycle through the genotype strings
-        boolean PlIsSet = false;
         for (int genotypeOffset = 1; genotypeOffset < nParts; genotypeOffset++) {
+            boolean PlIsSet = false;
             List<String> genotypeValues =
                     ParsingUtils.split(genotypeParts[genotypeOffset], VCFConstants.GENOTYPE_FIELD_SEPARATOR_CHAR);
             genotypeValues = vcfTextTransformer.decodeText(genotypeValues);
