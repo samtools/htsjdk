@@ -32,6 +32,8 @@ If you believe you have found a bug or have an issue with the library please:
 1. Search the open and recently closed issues to ensure it has not already been reported;
 1. Then log an issue.
 
+Before opening a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md): we ask most contributors to open an issue first.
+
 To receive announcements of releases and other significant project news please subscribe to the [htsjdk-announce](https://groups.google.com/forum/#!forum/htsjdk-announce) google group.
 
 ### Building HTSJDK
@@ -95,9 +97,7 @@ To create a project in IntelliJ IDE for htsjdk do the following:
 From time to time if dependencies change in htsjdk you may need to refresh the project from the `View -> Gradle` menu.
 
 ### Code style
-Style guides files are included for Intellij and Eclipse.  These are a variation of the [Google Java Style](https://google.github.io/styleguide/javaguide.html) with 4 space indentation.
-This style is suggested for new code but not rigidly checked.  We allow for contributors to deviate from the style when it improves clarity or to match surrounding code. 
-Existing code does not necessarily conform to this and does not need to be modified to do so, but users are encouraged to correct the formatting of code that they modify.
+Code is formatted with [Palantir Java Format](https://github.com/palantir/palantir-java-format), which the build applies automatically and CI checks; see [CONTRIBUTING.md](CONTRIBUTING.md#code-style).
 
 ### Licensing Information
 

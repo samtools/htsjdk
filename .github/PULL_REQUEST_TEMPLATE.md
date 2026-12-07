@@ -1,15 +1,18 @@
-### Description
+<!--
+Read CONTRIBUTING.md before opening a pull request:
+https://github.com/samtools/htsjdk/blob/master/CONTRIBUTING.md
 
-Please explain the changes you made here.
-Explain the **motivation** for making this change. What existing problem does the pull request solve?
+A pull request from someone outside the groups listed there, that a maintainer hasn't invited in an issue, may be closed without review. So may an AI-generated pull request without significant evidence of human engagement.
 
-### Things to think about before submitting:
-- [ ] Make sure your changes compile and new tests pass locally.
-- [ ] Add new tests or update existing ones:
-  - A bug fix should include a test that previously would have failed and passes now.
-  - New features should come with new tests that exercise and validate the new functionality.
-- [ ] Extended the README / documentation, if necessary
-- [ ] Check your code style.
-- [ ] Write a clear commit title and message
-  - The commit message should describe what changed and is targeted at htsjdk developers
-  - Breaking changes should be mentioned in the commit message.
+Write the description yourself, and keep it short. These comments don't show in the pull request.
+-->
+
+**Invited in / able to open because:** <!-- the issue where a maintainer invited this pull request, or which group in CONTRIBUTING.md you are in -->
+
+**Why:** <!-- the problem, who it affects, and how; not a restatement of the diff -->
+
+**Decisions:** <!-- the choices you made, the alternatives you rejected, and any change to existing behaviour or output -->
+
+**What I checked:** <!-- beyond the tests this adds: the full test suite, comparison with samtools or bcftools, downstream tools, benchmarks -->
+
+<!-- End with "Fixes #N" for each issue this fully resolves. -->
