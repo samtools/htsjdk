@@ -166,6 +166,9 @@ public abstract class SAMFileWriterImpl implements SAMFileWriter {
                 this.presorted = false;
             }
             setSortOrderChecking(true);
+        } else if (sortOrder.equals(SAMFileHeader.SortOrder.unknown)) {
+            // There is no order to sort into, so write records in the order they are added
+            this.presorted = true;
         } else if (!sortOrder.equals(SAMFileHeader.SortOrder.unsorted)) {
             alignmentSorter = SortingCollection.newInstance(
                     SAMRecord.class,
