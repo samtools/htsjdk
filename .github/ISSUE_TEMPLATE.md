@@ -1,20 +1,24 @@
-## Before you submit
-Make sure your issue is not already in the [htsjdk issue tracker](https://github.com/samtools/htsjdk/issues?q=)
+<!--
+Search the issue tracker first: https://github.com/samtools/htsjdk/issues?q=
 
-### Description of the issue:
-Describe your issue here.
-Provide **screenshots** , **stacktraces** , or **logs** where appropriate.
+If you'd like to fix this yourself, describe the change you propose under "Proposed change" and wait for a maintainer to invite a pull request, unless you are in one of the groups CONTRIBUTING.md lists as able to open one directly.
+-->
 
-### Your environment:
-* version of htsjdk
-* version of java
-* which OS
+### What happened, or what you need
 
-### Steps to reproduce
-If you're reporting a bug, tell us how to reproduce this issue. If possible, include a short **code snippet** or attach **test data** to demonstrate the problem.
+### How to reproduce it
+<!-- The smallest input that shows the problem: ideally a short code snippet or a failing test that builds it, otherwise a tiny file. Include the stack trace or log, if there is one. -->
 
-### Expected behaviour
-Tell us what should happen.
+### What you expected
+<!-- What should happen, and why: the relevant part of the SAM, VCF or CRAM specification, and what samtools, bcftools or htslib do with the same input, if you know. -->
 
-### Actual behaviour
-Tell us what happens instead.
+### Who it affects
+<!-- How you ran into it, and how often it is likely to occur in real data. -->
+
+### Proposed change (optional)
+<!-- How you would fix it, and what it would change for existing callers and files. -->
+
+### Environment
+* htsjdk version:
+* Java version:
+* OS:
