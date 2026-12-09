@@ -142,10 +142,11 @@ public class DynamicIndexCreator extends TribbleIndexCreator {
                         ? basesSeen + (f.getStart() - lastFeature.getStart())
                         : basesSeen + f.getStart());
 
-        longestFeatureLength = Math.max(longestFeatureLength, (f.getEnd() - f.getStart()) + 1);
+        final int featureLength = (f.getEnd() - f.getStart()) + 1;
+        longestFeatureLength = Math.max(longestFeatureLength, featureLength);
 
-        // push the longest feature to the running stats
-        stats.push(longestFeatureLength);
+        // push this feature's length to the running stats
+        stats.push(featureLength);
 
         // now feed the feature to each of our creators
         for (final IndexCreator creator : creators.values()) {
