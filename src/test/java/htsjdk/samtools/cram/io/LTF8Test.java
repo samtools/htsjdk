@@ -135,4 +135,26 @@ public class LTF8Test extends HtsjdkTest {
             LTF8.readUnsignedLTF8(emptyStream);
         }
     }
+
+    @DataProvider(name = "truncatedLTF8")
+    public static Object[][] truncatedLTF8Provider() {
+        // each array is the start of a longer LTF8 value: the stream ends before the value does
+        return new Object[][] {
+            {new byte[] {(byte) 0x80}},
+            {new byte[] {(byte) 0xC0, 0x00}},
+            {new byte[] {(byte) 0xE0, 0x00, 0x00}},
+            {new byte[] {(byte) 0xF0, 0x00, 0x00, 0x00}},
+            {new byte[] {(byte) 0xF8, 0x00, 0x00, 0x00, 0x00}},
+            {new byte[] {(byte) 0xFC, 0x00, 0x00, 0x00, 0x00, 0x00}},
+            {new byte[] {(byte) 0xFE, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}},
+            {new byte[] {(byte) 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}},
+        };
+    }
+
+    @Test(dataProvider = "truncatedLTF8", expectedExceptions = RuntimeEOFException.class)
+    public void truncatedStreamTest(final byte[] truncated) throws IOException {
+        try (InputStream stream = new ByteArrayInputStream(truncated)) {
+            LTF8.readUnsignedLTF8(stream);
+        }
+    }
 }

@@ -24,80 +24,86 @@ public class LTF8 {
      */
     public static long readUnsignedLTF8(final InputStream inputStream) {
         try {
-            final int b1 = inputStream.read();
-            if (b1 == -1) throw new RuntimeEOFException();
+            final int b1 = readByte(inputStream);
 
             if ((b1 & 128) == 0) return b1;
 
-            if ((b1 & 64) == 0) return ((b1 & 127) << 8) | inputStream.read();
+            if ((b1 & 64) == 0) return ((b1 & 127) << 8) | readByte(inputStream);
 
             if ((b1 & 32) == 0) {
-                final int b2 = inputStream.read();
-                final int b3 = inputStream.read();
+                final int b2 = readByte(inputStream);
+                final int b3 = readByte(inputStream);
                 return ((b1 & 63) << 16) | b2 << 8 | b3;
             }
 
             if ((b1 & 16) == 0) {
                 long result = ((long) (b1 & 31) << 24);
-                result |= inputStream.read() << 16;
-                result |= inputStream.read() << 8;
-                result |= inputStream.read();
+                result |= readByte(inputStream) << 16;
+                result |= readByte(inputStream) << 8;
+                result |= readByte(inputStream);
                 return result;
             }
 
             if ((b1 & 8) == 0) {
                 long value = ((long) (b1 & 15) << 32);
-                value |= ((0xFF & ((long) inputStream.read())) << 24);
-                value |= (inputStream.read() << 16);
-                value |= (inputStream.read() << 8);
-                value |= inputStream.read();
+                value |= ((0xFF & ((long) readByte(inputStream))) << 24);
+                value |= (readByte(inputStream) << 16);
+                value |= (readByte(inputStream) << 8);
+                value |= readByte(inputStream);
                 return value;
             }
 
             if ((b1 & 4) == 0) {
                 long result = ((long) (b1 & 7) << 40);
-                result |= (0xFF & ((long) inputStream.read())) << 32;
-                result |= (0xFF & ((long) inputStream.read())) << 24;
-                result |= inputStream.read() << 16;
-                result |= inputStream.read() << 8;
-                result |= inputStream.read();
+                result |= (0xFF & ((long) readByte(inputStream))) << 32;
+                result |= (0xFF & ((long) readByte(inputStream))) << 24;
+                result |= readByte(inputStream) << 16;
+                result |= readByte(inputStream) << 8;
+                result |= readByte(inputStream);
                 return result;
             }
 
             if ((b1 & 2) == 0) {
                 long result = ((long) (b1 & 3) << 48);
-                result |= (0xFF & ((long) inputStream.read())) << 40;
-                result |= (0xFF & ((long) inputStream.read())) << 32;
-                result |= (0xFF & ((long) inputStream.read())) << 24;
-                result |= inputStream.read() << 16;
-                result |= inputStream.read() << 8;
-                result |= inputStream.read();
+                result |= (0xFF & ((long) readByte(inputStream))) << 40;
+                result |= (0xFF & ((long) readByte(inputStream))) << 32;
+                result |= (0xFF & ((long) readByte(inputStream))) << 24;
+                result |= readByte(inputStream) << 16;
+                result |= readByte(inputStream) << 8;
+                result |= readByte(inputStream);
                 return result;
             }
 
             if ((b1 & 1) == 0) {
-                long result = (0xFF & ((long) inputStream.read())) << 48;
-                result |= (0xFF & ((long) inputStream.read())) << 40;
-                result |= (0xFF & ((long) inputStream.read())) << 32;
-                result |= (0xFF & ((long) inputStream.read())) << 24;
-                result |= inputStream.read() << 16;
-                result |= inputStream.read() << 8;
-                result |= inputStream.read();
+                long result = (0xFF & ((long) readByte(inputStream))) << 48;
+                result |= (0xFF & ((long) readByte(inputStream))) << 40;
+                result |= (0xFF & ((long) readByte(inputStream))) << 32;
+                result |= (0xFF & ((long) readByte(inputStream))) << 24;
+                result |= readByte(inputStream) << 16;
+                result |= readByte(inputStream) << 8;
+                result |= readByte(inputStream);
                 return result;
             }
 
-            long result = (0xFF & ((long) inputStream.read())) << 56;
-            result |= (0xFF & ((long) inputStream.read())) << 48;
-            result |= (0xFF & ((long) inputStream.read())) << 40;
-            result |= (0xFF & ((long) inputStream.read())) << 32;
-            result |= (0xFF & ((long) inputStream.read())) << 24;
-            result |= inputStream.read() << 16;
-            result |= inputStream.read() << 8;
-            result |= inputStream.read();
+            long result = (0xFF & ((long) readByte(inputStream))) << 56;
+            result |= (0xFF & ((long) readByte(inputStream))) << 48;
+            result |= (0xFF & ((long) readByte(inputStream))) << 40;
+            result |= (0xFF & ((long) readByte(inputStream))) << 32;
+            result |= (0xFF & ((long) readByte(inputStream))) << 24;
+            result |= readByte(inputStream) << 16;
+            result |= readByte(inputStream) << 8;
+            result |= readByte(inputStream);
             return result;
         } catch (IOException e) {
             throw new RuntimeIOException(e);
         }
+    }
+
+    /** Reads one byte, throwing {@link RuntimeEOFException} if the stream ends before the value does. */
+    private static int readByte(final InputStream inputStream) throws IOException {
+        final int b = inputStream.read();
+        if (b == -1) throw new RuntimeEOFException();
+        return b;
     }
 
     /**
