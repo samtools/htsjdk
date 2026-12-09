@@ -108,4 +108,26 @@ public class SAMFileWriterTest extends HtsjdkTest {
             }
         }
     }
+
+    @Test
+    public void testWritingUnknownSortOrderWithoutPresorted() throws Exception {
+        final SAMRecordSetBuilder builder = new SAMRecordSetBuilder(false, SAMFileHeader.SortOrder.unknown);
+        builder.addFrag("q3", 0, 3000, false);
+        builder.addFrag("q1", 0, 1000, false);
+        builder.addFrag("q2", 0, 2000, false);
+
+        for (final String ext : CollectionUtil.makeList(".sam", ".bam")) {
+            final Path file = Files.createTempFile("test.", ext);
+            try (final SAMFileWriter writer =
+                    new SAMFileWriterFactory().makeSAMOrBAMWriter(builder.getHeader(), false, file)) {
+                builder.forEach(writer::addAlignment);
+            }
+
+            // Nothing to sort by, so the records come back in the order they were added
+            try (final SamReader in = SamReaderFactory.makeDefault().open(file)) {
+                Assert.assertEquals(in.getFileHeader().getSortOrder(), SAMFileHeader.SortOrder.unknown);
+                Assert.assertEquals(in.iterator().stream().collect(Collectors.toList()), builder.getRecords());
+            }
+        }
+    }
 }
