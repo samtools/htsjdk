@@ -22,6 +22,7 @@ Patch release on the 6.0 line.
 - **`setReadString("*")` on a record read from BAM takes effect** ([#1947](https://github.com/samtools/htsjdk/issues/1947)).  It bypassed `BAMRecord`'s `setReadBases`, so the record went on reporting its old read length, and writing it to BAM wrote its original bases.  A record that still has qualities after its bases are cleared now fails on write with the read-length and qualities mismatch, as a record built in memory always has.
 - **`SamReaderFactory.Option.VALIDATE_CRC_CHECKSUMS` checks the blocks that hold a BAM's header** ([#1949](https://github.com/samtools/htsjdk/issues/1949)).  The option reached the reader only after it had read the header as it opened, so a header block with a wrong CRC, and any records sharing it, went unchecked.
 - **A BAM record with a read-name length of 0 is rejected when it is decoded** ([#1948](https://github.com/samtools/htsjdk/issues/1948)).  The length counts the NUL that ends the name, so 0 is never valid.  Such a record used to decode, then fail on `getReadName()` with `StringIndexOutOfBoundsException` and decode its CIGAR, bases and qualities from the wrong bytes; it now fails at once with `SAMFormatException`, as htslib rejects it.
+- **GL is converted to PL for every sample that has no PL** ([#1984](https://github.com/samtools/htsjdk/issues/1984)).  Once one sample of a VCF record had a `PL`, the codec skipped the conversion for every later sample in that record, so those samples came back with `GL` and no `PL`.
 
 ### Performance
 
